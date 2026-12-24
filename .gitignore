@@ -48,3 +48,9 @@ backend/uploads/avatars/*
 tmp/
 backend/scratch/
 scripts/mirror_config.json
+android/local.properties
+android/.gradle/
+android/app/build/
+v2/api/uploads/
+.env.local
+.env.production

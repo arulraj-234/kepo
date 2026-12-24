@@ -4,9 +4,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.db import close_db_pool, get_pool, init_db_pool
+from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.catalog.router import router as catalog_router
-from app.modules.legacy.router import router as legacy_router
 from app.modules.library.router import router as library_router
 from app.modules.playback.router import router as playback_router
 from app.services.deezer import deezer_client
@@ -53,7 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(catalog_router, prefix="/v2")
     app.include_router(library_router, prefix="/v2")
     app.include_router(playback_router, prefix="/v2")
-    app.include_router(legacy_router, prefix="/api")
+    app.include_router(admin_router, prefix="/api")
 
     @app.get("/health")
     async def health():
@@ -70,7 +70,6 @@ def create_app() -> FastAPI:
             "status": "ok",
             "version": "2.0.0",
             "database": "connected" if db_ok else "unconfigured_or_down",
-            "sync_module": settings.enable_sync_module,
         }
 
     return app

@@ -12,8 +12,6 @@ import { SearchPage } from '../modules/listener/SearchPage';
 import { StatsPage } from '../modules/listener/StatsPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider } from '../modules/player/PlayerContext';
-import { FullAppBridge } from '../modules/full/FullAppBridge';
-import { clearNativeAuthBackup } from '../platform/fullApp';
 import { clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import type { User } from '../shared/types';
 
@@ -33,7 +31,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
     }`;
 
   const handleLogout = () => {
-    clearNativeAuthBackup().catch(() => {});
     clearAuthSession();
     qc.clear();
     navigate('/login');
@@ -184,7 +181,6 @@ export function App() {
   return (
     <PlayerProvider>
       <BrowserRouter>
-        <FullAppBridge />
         <Routes>
           <Route path="/login" element={<LandingPage />} />
           <Route path="/register" element={<RegisterPage />} />

@@ -1,6 +1,0 @@
-{
-  "version": "2.4.7",
-  "build_number": 12,
-  "download_url": "https://wavemusic-six.vercel.app/wave.apk",
-  "release_notes": "Android 14 permission & battery unrestricted prompt fixes, plus per-device Admin fetch controls."
-}

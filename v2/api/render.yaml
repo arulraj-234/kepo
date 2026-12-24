@@ -10,24 +10,16 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
-      - key: ENABLE_SYNC_MODULE
-        value: "false"
       - key: SAAVN_API_URL
         value: https://kepo-saavn-api.vercel.app/api
       - key: SUPABASE_URL
         value: https://zdemdvlajakupsrbeige.supabase.co
       - key: SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable_KBp8Pj4K9jbzhJ4eLD2_Qw_zIxufpUw
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: SUPABASE_SYNC_BUCKET
-        value: kepo-sync
-      - key: PRIORITY_USER_IDS
-        value: bfb17c4e-f77d-4d5d-b290-0b2f7ad9a4f9
       - key: JWT_EXPIRE_DAYS
         value: "30"
       - key: ALLOWED_ORIGINS
-        value: http://localhost:5173,https://wavemusic-six.vercel.app
+        value: http://localhost:5173,https://kepo-kappa.vercel.app,https://wavemusic-six.vercel.app
       - key: DATABASE_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
