@@ -8,6 +8,7 @@ export function MediaCard({
   images,
   round = false,
   onClick,
+  onHover,
 }: {
   title: string;
   subtitle?: string;
@@ -15,6 +16,7 @@ export function MediaCard({
   images?: string[];
   round?: boolean;
   onClick: () => void;
+  onHover?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const initial = (title || 'K').trim().slice(0, 1).toUpperCase();
@@ -24,7 +26,9 @@ export function MediaCard({
     <button
       type="button"
       onClick={onClick}
-      className="group w-36 md:w-44 shrink-0 text-left p-3 rounded-xl bg-brand-surface/80 hover:bg-[#1e1e22] border border-transparent hover:border-white/[0.06] transition-all duration-200 cursor-pointer flex flex-col"
+      onMouseEnter={onHover}
+      onFocus={onHover}
+      className="group w-36 md:w-44 shrink-0 text-left p-3 rounded-xl bg-[#18181b]/90 hover:bg-[#242429] active:scale-[0.985] border border-transparent hover:border-white/[0.06] transition-[background-color,border-color,transform] duration-150 cursor-pointer flex flex-col"
     >
       <div
         className={`relative aspect-square w-full overflow-hidden bg-gradient-to-br from-white/[0.09] via-white/[0.04] to-black/60 mb-2.5 flex items-center justify-center shadow-lg ${

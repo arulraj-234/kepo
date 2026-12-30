@@ -316,7 +316,7 @@ export function NowPlayingModal() {
         transform: dragY > 0 ? `translateY(${Math.min(dragY, 180)}px)` : undefined,
         transition: dragY === 0 ? 'transform 180ms ease-out' : 'none',
       }}
-      className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#08080a]"
+      className="animate-modal-enter fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#08080a]"
     >
       {/* Full-bleed atmospheric blurred artwork backdrop (Spotify / Apple Music style) */}
       {currentTrack.cover_url && (

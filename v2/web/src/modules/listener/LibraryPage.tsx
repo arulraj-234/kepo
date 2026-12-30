@@ -3,6 +3,7 @@ import { BarChart3, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
+import { prefetchArtist, prefetchPlaylist } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { EmptyState, ErrorState, ShelfSkeleton } from '../../shared/components/StateViews';
 import { TrackRow } from '../../shared/components/TrackRow';
@@ -167,6 +168,7 @@ export function LibraryPage() {
                 subtitle={`${pl.song_count} ${pl.song_count === 1 ? 'track' : 'tracks'}`}
                 image={pl.cover_url}
                 images={pl.cover_urls}
+                onHover={() => prefetchPlaylist(qc, pl.id, true)}
                 onClick={() => navigate(`/library/playlist/${pl.id}`)}
               />
             ))}
@@ -187,6 +189,7 @@ export function LibraryPage() {
                 title={pl.title}
                 subtitle={pl.song_count ? `${pl.song_count} tracks` : 'Saved'}
                 image={pl.cover_url}
+                onHover={() => prefetchPlaylist(qc, pl.id)}
                 onClick={() => navigate(`/playlist/${pl.id}`)}
               />
             ))}
@@ -200,7 +203,7 @@ export function LibraryPage() {
         {followingQuery.data?.artists.length ? (
           <div className="flex gap-3 overflow-x-auto no-scrollbar">
             {followingQuery.data.artists.map((a) => (
-              <MediaCard key={a.id} title={a.name} subtitle="Artist" image={a.image} round onClick={() => navigate(`/artist/${a.id}`)} />
+              <MediaCard key={a.id} title={a.name} subtitle="Artist" image={a.image} round onHover={() => prefetchArtist(qc, a.id)} onClick={() => navigate(`/artist/${a.id}`)} />
             ))}
           </div>
         ) : (

@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Play, Search as SearchIcon, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
+import { prefetchAlbum, prefetchArtist, prefetchPlaylist } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { SpotlightCard } from '../../shared/components/Effects';
 import { EmptyState, ErrorState } from '../../shared/components/StateViews';
@@ -45,6 +46,7 @@ function readRecentSearches(): string[] {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentTrack, isPlaying, likedIds, playTrack, toggleLike } = usePlayer();
   const initialQ = searchParams.get('q') || '';
@@ -253,12 +255,16 @@ export function SearchPage() {
                 <div className="lg:col-span-2 space-y-3">
                   <h2 className="text-lg font-bold">Top Result</h2>
                   <div
+                    onMouseEnter={() => {
+                      if (topResult.kind === 'artist') prefetchArtist(qc, topResult.item.id);
+                      else if (topResult.kind === 'album') prefetchAlbum(qc, topResult.item.id);
+                    }}
                     onClick={() => {
                       if (topResult.kind === 'artist') navigate(`/artist/${topResult.item.id}`);
                       else if (topResult.kind === 'album') navigate(`/album/${topResult.item.id}`);
                       else playTrack(topResult.item, tracks);
                     }}
-                    className="group relative p-5 rounded-2xl bg-brand-surface/90 hover:bg-white/[0.06] border border-white/[0.07] cursor-pointer transition-colors space-y-4 animate-blur-fade"
+                    className="group relative p-5 rounded-2xl bg-[#18181b]/95 hover:bg-[#242429] border border-white/[0.06] cursor-pointer transition-colors space-y-4"
                   >
                     <img
                       src={topResult.kind === 'artist' ? topResult.item.image : topResult.item.cover_url}
@@ -337,7 +343,15 @@ export function SearchPage() {
               <h2 className="text-lg font-bold">Artists</h2>
               <div className={tab === 'artists' ? 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3' : 'flex gap-3 overflow-x-auto no-scrollbar'}>
                 {artists.map((a) => (
-                  <MediaCard key={a.id} title={a.name} subtitle="Artist" image={a.image} round onClick={() => navigate(`/artist/${a.id}`)} />
+                  <MediaCard
+                    key={a.id}
+                    title={a.name}
+                    subtitle="Artist"
+                    image={a.image}
+                    round
+                    onHover={() => prefetchArtist(qc, a.id)}
+                    onClick={() => navigate(`/artist/${a.id}`)}
+                  />
                 ))}
               </div>
             </section>
@@ -353,6 +367,7 @@ export function SearchPage() {
                     title={al.title}
                     subtitle={al.artist_name || 'Album'}
                     image={al.cover_url}
+                    onHover={() => prefetchAlbum(qc, al.id)}
                     onClick={() => navigate(`/album/${al.id}`)}
                   />
                 ))}
@@ -370,6 +385,7 @@ export function SearchPage() {
                     title={pl.title}
                     subtitle={pl.song_count ? `${pl.song_count} tracks` : 'Playlist'}
                     image={pl.cover_url}
+                    onHover={() => prefetchPlaylist(qc, pl.id)}
                     onClick={() => navigate(`/playlist/${pl.id}`)}
                   />
                 ))}

@@ -3,6 +3,7 @@ import { ArrowLeft, BadgeCheck, Bookmark, Check, Pencil, Play, Trash2, UserPlus,
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
+import { prefetchAlbum } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { EmptyState, ErrorState } from '../../shared/components/StateViews';
 import { TrackRow } from '../../shared/components/TrackRow';
@@ -152,7 +153,7 @@ export function ArtistDetailPage() {
           <h2 className="text-lg font-bold">Albums</h2>
           <div className="flex gap-3 overflow-x-auto no-scrollbar">
             {data.top_albums.map((al) => (
-              <MediaCard key={al.id} title={al.title} subtitle={al.year || 'Album'} image={al.cover_url} onClick={() => navigate(`/album/${al.id}`)} />
+              <MediaCard key={al.id} title={al.title} subtitle={al.year || 'Album'} image={al.cover_url} onHover={() => prefetchAlbum(qc, al.id)} onClick={() => navigate(`/album/${al.id}`)} />
             ))}
           </div>
         </section>

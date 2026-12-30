@@ -1,5 +1,19 @@
 import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
-import { BarChart3, ChevronLeft, ChevronRight, Home, Library, LogIn, LogOut, Search, Settings, Shield, WifiOff } from 'lucide-react';
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  Home,
+  Library,
+  LogIn,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  Shield,
+  WifiOff,
+} from 'lucide-react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LandingPage } from '../modules/landing/LandingPage';
@@ -7,6 +21,7 @@ import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider, usePlayer } from '../modules/player/PlayerContext';
 import { ToastProvider } from '../shared/ToastContext';
 import { apiRequest, clearAuthSession, getStoredUser, getToken } from '../shared/api';
+import { prefetchPlaylist } from '../shared/prefetch';
 import type { PlaylistSummary, User } from '../shared/types';
 
 const AdminPage = lazy(() => import('../modules/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
@@ -111,7 +126,25 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
 }
 
 function RouteFallback() {
-  return <div className="min-h-[40vh] flex items-center justify-center text-xs text-brand-muted">Loading...</div>;
+  return (
+    <div className="space-y-6 animate-pulse pt-2">
+      <div className="h-8 w-44 rounded-lg bg-white/[0.06]" />
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="h-14 rounded-lg bg-white/[0.05]" />
+        ))}
+      </div>
+      <div className="flex gap-3 overflow-hidden">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="w-40 shrink-0 space-y-2">
+            <div className="aspect-square rounded-lg bg-white/[0.06]" />
+            <div className="h-3 w-3/4 rounded bg-white/[0.06]" />
+            <div className="h-2.5 w-1/2 rounded bg-white/[0.04]" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ShellLayout({ children }: { children: React.ReactNode }) {
@@ -120,22 +153,43 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const { currentTrack } = usePlayer();
   const [quickSearch, setQuickSearch] = useState('');
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('kepo_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const onSearchRoute = location.pathname.startsWith('/search');
   const loggedIn = Boolean(getToken());
   const user = getStoredUser<User>();
   const isAdmin = user?.role === 'admin';
 
+  const toggleSidebar = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kepo_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (!onSearchRoute) setQuickSearch('');
   }, [onSearchRoute, location.pathname]);
+
   const sidebarPlaylistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
     queryFn: () => apiRequest<{ owned: PlaylistSummary[]; saved: PlaylistSummary[] }>('/v2/library/playlists'),
     enabled: loggedIn,
   });
+
   const navClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-      isActive ? 'bg-white/[0.1] text-white' : 'text-brand-muted hover:text-white hover:bg-white/[0.04]'
+    `flex items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} h-10 rounded-xl text-sm font-semibold transition-colors ${
+      isActive ? 'bg-white/[0.11] text-white' : 'text-brand-muted hover:text-white hover:bg-white/[0.05]'
     }`;
 
   const mobileNavClass = ({ isActive }: { isActive: boolean }) =>
@@ -150,85 +204,127 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-brand-dark text-brand-primary">
-      {/* Desktop Sidebar (adds bottom clearance when BottomPlayer is active so Sign In/Out is never covered) */}
+    <div className="min-h-screen md:h-screen md:overflow-hidden flex bg-black text-brand-primary md:p-2 md:gap-2">
+      {/* Desktop Collapsible Bento Sidebar (Spotify-style #121212 rounded panel) */}
       <aside
-        className={`hidden md:flex w-60 shrink-0 flex-col gap-1.5 p-3.5 border-r border-white/[0.06] sticky top-0 h-screen bg-[#070709] ${
-          currentTrack ? 'pb-24' : ''
-        }`}
+        className={`hidden md:flex shrink-0 flex-col rounded-xl bg-[#121212] border border-white/[0.04] transition-[width] duration-200 ease-out overflow-hidden ${
+          collapsed ? 'w-[72px] p-2.5' : 'w-60 p-3'
+        } ${currentTrack ? 'mb-[84px]' : ''}`}
       >
-        <NavLink to="/discover" className="px-3 py-1.5 mb-1 inline-flex items-center">
-          <img src="/kepo-logo-light.png" alt="Kepo" className="h-9 w-auto object-contain select-none" />
-        </NavLink>
-        <NavLink to="/discover" className={navClass}>
-          <Home className="w-4 h-4" /> Discover
-        </NavLink>
-        <NavLink to="/search" className={navClass}>
-          <Search className="w-4 h-4" /> Search
-        </NavLink>
-        <NavLink to="/library" className={navClass}>
-          <Library className="w-4 h-4" /> Library
-        </NavLink>
-        <NavLink to="/stats" className={navClass}>
-          <BarChart3 className="w-4 h-4" /> Stats
-        </NavLink>
-        {loggedIn && (
-          <NavLink to="/settings" className={navClass}>
-            <Settings className="w-4 h-4" /> Settings
+        <div className={`flex items-center ${collapsed ? 'flex-col gap-2 justify-center' : 'justify-between px-1'} mb-3`}>
+          <NavLink to="/discover" className="inline-flex items-center shrink-0" title="Kepo Home">
+            {collapsed ? (
+              <img src="/kepo-mark-light.png" alt="Kepo" className="h-7 w-7 object-contain select-none" />
+            ) : (
+              <img src="/kepo-logo-light.png" alt="Kepo" className="h-8 w-auto object-contain select-none" />
+            )}
           </NavLink>
-        )}
-        {isAdmin && (
-          <NavLink to="/admin" className={navClass}>
-            <Shield className="w-4 h-4 text-[#ff3b3f]" /> Admin
-          </NavLink>
-        )}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="w-8 h-8 rounded-lg text-brand-muted hover:text-white hover:bg-white/[0.07] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        </div>
 
-        {/* Quick Playlists list (Spotify-style sidebar access) */}
+        <nav className="space-y-1">
+          <NavLink to="/discover" className={navClass} title="Discover">
+            <Home className="w-4.5 h-4.5 shrink-0" />
+            {!collapsed && <span>Discover</span>}
+          </NavLink>
+          <NavLink to="/search" className={navClass} title="Search">
+            <Search className="w-4.5 h-4.5 shrink-0" />
+            {!collapsed && <span>Search</span>}
+          </NavLink>
+          <NavLink to="/library" className={navClass} title="Library">
+            <Library className="w-4.5 h-4.5 shrink-0" />
+            {!collapsed && <span>Library</span>}
+          </NavLink>
+          <NavLink to="/stats" className={navClass} title="Stats">
+            <BarChart3 className="w-4.5 h-4.5 shrink-0" />
+            {!collapsed && <span>Stats</span>}
+          </NavLink>
+          {loggedIn && (
+            <NavLink to="/settings" className={navClass} title="Settings">
+              <Settings className="w-4.5 h-4.5 shrink-0" />
+              {!collapsed && <span>Settings</span>}
+            </NavLink>
+          )}
+          {isAdmin && (
+            <NavLink to="/admin" className={navClass} title="Admin">
+              <Shield className="w-4.5 h-4.5 shrink-0 text-[#ff3b3f]" />
+              {!collapsed && <span>Admin</span>}
+            </NavLink>
+          )}
+        </nav>
+
+        {/* Quick Playlists list (works expanded AND compact cover icons when collapsed!) */}
         {loggedIn && (sidebarPlaylistsQuery.data?.owned?.length ?? 0) > 0 && (
           <div className="mt-3 pt-3 border-t border-white/[0.06] flex-1 min-h-0 flex flex-col">
-            <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-brand-muted">
-              Your Playlists
-            </p>
-            <div className="flex-1 overflow-y-auto sleek-scroll space-y-0.5 pr-1">
-              {sidebarPlaylistsQuery.data!.owned.slice(0, 14).map((pl) => (
+            {!collapsed && (
+              <p className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-brand-muted">
+                Your Playlists
+              </p>
+            )}
+            <div className="flex-1 overflow-y-auto sleek-scroll space-y-1 pr-0.5">
+              {sidebarPlaylistsQuery.data!.owned.slice(0, 16).map((pl) => (
                 <NavLink
                   key={pl.id}
                   to={`/library/playlist/${pl.id}`}
+                  onMouseEnter={() => prefetchPlaylist(qc, pl.id, true)}
+                  title={pl.title}
                   className={({ isActive }) =>
-                    `block px-3 py-1.5 rounded-lg text-xs truncate transition-colors ${
-                      isActive ? 'bg-white/[0.1] text-white font-semibold' : 'text-brand-muted hover:text-white hover:bg-white/[0.04]'
+                    `flex items-center ${collapsed ? 'justify-center p-1' : 'gap-2.5 px-2 py-1.5'} rounded-lg text-xs transition-colors ${
+                      isActive ? 'bg-white/[0.11] text-white font-semibold' : 'text-brand-muted hover:text-white hover:bg-white/[0.05]'
                     }`
                   }
                 >
-                  {pl.title}
+                  {pl.cover_url ? (
+                    <img src={pl.cover_url} alt="" className="w-7 h-7 rounded object-cover shrink-0 bg-white/[0.05]" />
+                  ) : (
+                    <span className="w-7 h-7 rounded bg-white/[0.08] text-[10px] font-bold text-white/75 flex items-center justify-center shrink-0">
+                      {pl.title.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  {!collapsed && <span className="truncate">{pl.title}</span>}
                 </NavLink>
               ))}
             </div>
           </div>
         )}
 
-        {loggedIn ? (
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="mt-auto flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-brand-muted hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" /> Sign Out
-          </button>
-        ) : (
-          <NavLink to="/login" className={`${navClass({ isActive: false })} mt-auto`}>
-            <LogIn className="w-4 h-4" /> Sign In
-          </NavLink>
-        )}
+        <div className="mt-auto pt-2 border-t border-white/[0.06]">
+          {loggedIn ? (
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              className={`w-full flex items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} h-10 rounded-xl text-sm font-semibold text-brand-muted hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer`}
+            >
+              <LogOut className="w-4.5 h-4.5 shrink-0" />
+              {!collapsed && <span>Sign Out</span>}
+            </button>
+          ) : (
+            <NavLink to="/login" className={navClass} title="Sign In">
+              <LogIn className="w-4.5 h-4.5 shrink-0" />
+              {!collapsed && <span>Sign In</span>}
+            </NavLink>
+          )}
+        </div>
       </aside>
 
-      {/* Main Content with subtle cover-art top wash + safe-area top inset */}
+      {/* Main Content Bento Panel (independent smooth scroll container on desktop!) */}
       <main
         style={{ paddingTop: 'calc(var(--safe-top) + 0.85rem)', paddingBottom: 'calc(var(--safe-bottom) + 9.25rem)' }}
-        className="flex-1 min-w-0 kepo-top-wash px-4 md:px-8 md:!pt-0 md:!pb-28"
+        className={`flex-1 min-w-0 kepo-top-wash md:bg-[#121212] md:rounded-xl md:border md:border-white/[0.04] md:overflow-y-auto sleek-scroll px-4 md:px-7 md:!pt-0 md:!pb-8 ${
+          currentTrack ? 'md:mb-[84px]' : ''
+        }`}
       >
-        {/* Desktop Sticky Top Utility Bar (Spotify-style Back/Fwd + Quick Search + Profile) */}
-        <div className="hidden md:flex sticky top-0 z-30 -mx-8 px-8 py-3 mb-4 items-center justify-between gap-4 bg-[#050505]/75 backdrop-blur-xl border-b border-white/[0.05]">
+        {/* Desktop Sticky Top Utility Bar */}
+        <div className="hidden md:flex sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 items-center justify-between gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
           <div className="flex items-center gap-2 min-w-0 flex-1 max-w-lg">
             <button
               type="button"
@@ -323,7 +419,9 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             </NavLink>
           )}
         </div>
-        {children}
+        <div key={location.pathname} className="animate-page-enter">
+          {children}
+        </div>
       </main>
 
       <BottomPlayer />

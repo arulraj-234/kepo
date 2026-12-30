@@ -92,7 +92,7 @@ export function BottomPlayer() {
       {isQueueOpen && !isNowPlayingOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={toggleQueue} aria-hidden="true" />
-          <aside className="fixed bottom-36 md:bottom-22 left-2 right-2 md:left-auto md:right-4 z-50 md:w-80 max-h-[55vh] flex flex-col rounded-2xl bg-brand-surface/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl overflow-hidden">
+          <aside className="animate-pop-in fixed bottom-36 md:bottom-22 left-2 right-2 md:left-auto md:right-4 z-50 md:w-80 max-h-[55vh] flex flex-col rounded-2xl bg-[#18181b]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
             <div>
               <h3 className="text-sm font-bold text-white">Up Next</h3>
@@ -218,7 +218,7 @@ export function BottomPlayer() {
           borderColor: 'rgba(var(--kepo-accent), 0.22)',
           boxShadow: '0 10px 35px -10px rgba(var(--kepo-accent), 0.18)',
         }}
-        className={`fixed left-3 right-3 md:!bottom-0 md:left-0 md:right-0 z-40 h-16 md:h-20 rounded-2xl md:rounded-none bg-brand-surface/95 md:bg-brand-dark/95 backdrop-blur-xl border md:border-0 md:border-t px-3 md:px-6 flex items-center justify-between gap-3 md:gap-4 overflow-hidden transition-[border-color,box-shadow] duration-500 ${
+        className={`fixed left-3 right-3 md:!bottom-0 md:left-0 md:right-0 z-40 h-16 md:h-[82px] rounded-2xl md:rounded-none bg-brand-surface/95 md:bg-black/95 backdrop-blur-xl border md:border-0 px-3 md:px-5 flex items-center justify-between gap-3 md:gap-4 overflow-hidden transition-[border-color,box-shadow] duration-500 ${
           isNowPlayingOpen ? 'invisible pointer-events-none' : ''
         }`}
       >

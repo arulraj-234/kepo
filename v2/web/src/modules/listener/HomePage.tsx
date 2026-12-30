@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListPlus, Play, Shuffle } from 'lucide-react';
 import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, getStoredUser, getToken } from '../../shared/api';
+import { prefetchAlbum, prefetchArtist, prefetchPlaylist } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { ShelfRow } from '../../shared/components/ShelfRow';
 import { SpotlightCard } from '../../shared/components/Effects';
@@ -36,6 +37,7 @@ function getStoredFirstName(): string {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentTrack, isPlaying, likedIds, playTrack, addManyToQueue, toggleLike } = usePlayer();
   const mood = searchParams.get('mood') || '';
@@ -48,10 +50,11 @@ export function HomePage() {
   const loggedIn = Boolean(getToken());
   const firstName = getStoredFirstName();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['home', mood],
     queryFn: () =>
       apiRequest<HomeFeed>(mood ? `/v2/catalog/home?mood=${encodeURIComponent(mood)}` : '/v2/catalog/home'),
+    placeholderData: (prev) => prev,
   });
 
   const recentQuery = useQuery({
@@ -158,12 +161,17 @@ export function HomePage() {
   return (
     <div className="space-y-9 pb-8">
       {/* Greeting + Quick Shuffle + Mood Filter Pills */}
-      <header className="space-y-4 animate-blur-fade">
+      <header className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight">
-            {getGreeting()}
-            {firstName ? `, ${firstName}` : ''}
-          </h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl md:text-3xl font-black tracking-tight">
+              {getGreeting()}
+              {firstName ? `, ${firstName}` : ''}
+            </h1>
+            {isFetching && !isLoading && (
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-white/25 border-t-white animate-spin" aria-label="Updating feed" />
+            )}
+          </div>
           {(data?.trending_tracks.length ?? 0) > 0 && (
             <button
               type="button"
@@ -300,6 +308,7 @@ export function HomePage() {
                   subtitle="Artist"
                   image={artist.image}
                   round
+                  onHover={() => prefetchArtist(qc, artist.id)}
                   onClick={() => navigate(`/artist/${artist.id}`)}
                 />
               ))}
@@ -354,6 +363,7 @@ export function HomePage() {
                 title={pl.title}
                 subtitle={pl.song_count ? `${pl.song_count} tracks` : 'Playlist'}
                 image={pl.cover_url}
+                onHover={() => prefetchPlaylist(qc, pl.id)}
                 onClick={() => navigate(`/playlist/${pl.id}`)}
               />
             ))}
@@ -377,6 +387,7 @@ export function HomePage() {
                   title={album.title}
                   subtitle={album.artist_name || album.year || 'Album'}
                   image={album.cover_url}
+                  onHover={() => prefetchAlbum(qc, album.id)}
                   onClick={() => navigate(`/album/${album.id}`)}
                 />
               ))}
