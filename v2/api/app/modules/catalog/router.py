@@ -155,27 +155,47 @@ async def _load_originals(limit: int = 12) -> list[Track]:
 
 INDIC_LANGS = {"hindi", "punjabi", "tamil", "telugu", "malayalam", "kannada", "bengali", "marathi", "gujarati", "bhojpuri"}
 
+# Pinned, verified JioSaavn editorial playlist IDs so search tokenization never replaces K-Pop/Rock/EDM with Hindi Pop!
+GENRE_PLAYLIST_IDS: dict[str, list[str]] = {
+    "k-pop": ["410785269"],
+    "kpop": ["410785269"],
+    "pop": ["303128179", "84576195"],
+    "hip-hop": ["84576159", "114249253"],
+    "hip hop": ["84576159", "114249253"],
+    "rap": ["84576159", "156222193"],
+    "r&b": ["90187686"],
+    "rnb": ["90187686"],
+    "edm": ["85159322", "61632629"],
+    "rock": ["163362514", "425663963"],
+    "metal": ["61553141"],
+    "phonk": ["1199709032", "775398043"],
+    "jazz": ["31533921", "106711854"],
+    "blues": ["110209627", "143732144"],
+    "lo-fi": ["1079336813"],
+    "lofi": ["1079336813"],
+    "indie": ["107605145"],
+}
+
 GENRE_SEARCH_MAP: dict[str, tuple[str, str]] = {
-    # Curated JioSaavn playlists on bom1 (Mumbai, India) — full English, K-Pop, and Indian 320kbps catalogs
     "k-pop": ("jiosaavn", "Best Of K-Pop"),
     "kpop": ("jiosaavn", "Best Of K-Pop"),
-    "j-pop": ("jiosaavn", "Best Of J-Pop"),
-    "jpop": ("jiosaavn", "Best Of J-Pop"),
+    "j-pop": ("jiosaavn", "YOASOBI Fujii Kaze"),
+    "jpop": ("jiosaavn", "YOASOBI Fujii Kaze"),
     "pop": ("jiosaavn", "Best Of Pop - English"),
-    "r&b": ("jiosaavn", "Best Of R&B"),
-    "rnb": ("jiosaavn", "Best Of R&B"),
-    "hip-hop": ("jiosaavn", "Best Of Hip Hop"),
-    "hip hop": ("jiosaavn", "Best Of Hip Hop"),
-    "rap": ("jiosaavn", "Hip Hop Hits"),
-    "rock": ("jiosaavn", "Best Of Rock"),
-    "metal": ("jiosaavn", "Heavy Metal"),
-    "edm": ("jiosaavn", "Best Of EDM"),
-    "phonk": ("jiosaavn", "Phonk"),
+    "r&b": ("jiosaavn", "r&b english"),
+    "rnb": ("jiosaavn", "r&b english"),
+    "hip-hop": ("jiosaavn", "hip hop english"),
+    "hip hop": ("jiosaavn", "hip hop english"),
+    "rap": ("jiosaavn", "hip hop english"),
+    "rock": ("jiosaavn", "classic rock english"),
+    "metal": ("jiosaavn", "heavy metal english"),
+    "edm": ("jiosaavn", "edm english"),
+    "phonk": ("jiosaavn", "phonk"),
     "indie": ("jiosaavn", "Best Of Indie - Hindi"),
     "lo-fi": ("jiosaavn", "Chill Maaro: Lo-Fi Mix"),
     "lofi": ("jiosaavn", "Chill Maaro: Lo-Fi Mix"),
-    "blues": ("jiosaavn", "Best Of Blues"),
-    "jazz": ("jiosaavn", "Best Of Jazz"),
+    "blues": ("jiosaavn", "blues english"),
+    "jazz": ("jiosaavn", "jazz english"),
     "bollywood": ("jiosaavn", "Bollywood Top Hits"),
     "punjabi": ("jiosaavn", "Best Of Punjabi"),
     "hindi": ("jiosaavn", "Hindi 2000s"),
@@ -322,10 +342,41 @@ async def _build_artist_mix(name: str, quality: str):
 
 
 async def _build_genre_mix(genre: str, quality: str):
-    """Build genre mix from verified curated playlists so we never match literal title words ('Pop Goes The Weasel')."""
+    """Build genre mix from pinned verified playlist IDs first so JioSaavn search tokenization never returns wrong-genre Hindi playlists."""
     g_key = genre.strip().lower()
-    _source, query = GENRE_SEARCH_MAP.get(g_key, ("jiosaavn", f"Best Of {genre}"))
     allow_lofi = "lofi" in g_key or "lo-fi" in g_key
+
+    pinned_ids = GENRE_PLAYLIST_IDS.get(g_key)
+    if pinned_ids:
+        details = await asyncio.gather(
+            *(saavn_client.get_playlist(pid, quality=quality) for pid in pinned_ids),
+            return_exceptions=True,
+        )
+        valid_pls = []
+        raw_tracks: list[Track] = []
+        for det in details:
+            if isinstance(det, Exception) or not det or not det.tracks:
+                continue
+            clean = [t for t in det.tracks if t.audio_url]
+            if len(clean) >= 4:
+                valid_pls.append(det)
+                raw_tracks.extend(clean)
+        if raw_tracks:
+            clean_tracks = [
+                t for t in raw_tracks
+                if t.audio_url and (allow_lofi or not _is_noisy_track(t, g_key))
+            ]
+            clean_tracks = _dedup_by_key(clean_tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))
+            clean_tracks.sort(key=lambda t: t.play_count or 0, reverse=True)
+            return clean_tracks[:12], valid_pls[:4]
+
+    # J-Pop has no curated JioSaavn editorial playlist — search directly for authentic tracks
+    if g_key in ("j-pop", "jpop"):
+        tracks = await saavn_client.search_tracks("YOASOBI Kenshi Yonezu Ado", limit=16, quality=quality)
+        clean_tracks = [t for t in tracks if t.audio_url and not _is_noisy_track(t, "j-pop")]
+        return _dedup_by_key(clean_tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))[:12], []
+
+    _source, query = GENRE_SEARCH_MAP.get(g_key, ("jiosaavn", f"Best Of {genre}"))
     pls = await saavn_client.search_playlists(query, limit=6)
     valid_pls, raw_tracks = await _filter_playable_playlists(pls, quality=quality, max_check=3)
     clean_tracks = [

@@ -2,7 +2,7 @@ from collections import OrderedDict
 import time
 from typing import Any
 
-HOME_CACHE_PREFIX = "home_v6"
+HOME_CACHE_PREFIX = "home_v7"
 
 
 class TTLCache:
