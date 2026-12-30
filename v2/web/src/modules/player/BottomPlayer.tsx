@@ -275,8 +275,7 @@ export function BottomPlayer() {
             <button
               type="button"
               onClick={togglePlay}
-              style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
-              className="w-9 h-9 rounded-full text-black flex items-center justify-center hover:scale-105 transition-all"
+              className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 transition-all cursor-pointer"
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isBuffering ? (
@@ -302,19 +301,27 @@ export function BottomPlayer() {
               {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
             </button>
           </div>
-          <div className="w-full hidden md:flex items-center gap-2 text-[11px] text-brand-muted font-mono tabular-nums">
-            <span>{formatDuration(currentTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 1}
-              step={0.5}
-              value={Math.min(currentTime, duration || 1)}
-              onChange={(e) => seek(Number(e.target.value))}
-              style={{ accentColor: 'rgb(var(--kepo-accent))' }}
-              className="flex-1 h-1 cursor-pointer"
-            />
-            <span>{formatDuration(duration)}</span>
+          <div className="w-full hidden md:flex items-center gap-2.5 text-[11px] text-brand-muted font-mono tabular-nums">
+            <span className="w-9 text-right">{formatDuration(currentTime)}</span>
+            <div className="group/slider relative flex-1 flex items-center h-4">
+              <div className="pointer-events-none absolute inset-x-0 h-[4px] rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white transition-[width] duration-150"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={duration || 1}
+                step={0.5}
+                value={Math.min(currentTime, duration || 1)}
+                onChange={(e) => seek(Number(e.target.value))}
+                aria-label="Seek"
+                className="kepo-slider relative z-10 w-full"
+              />
+            </div>
+            <span className="w-9">{formatDuration(duration)}</span>
           </div>
         </div>
 
@@ -341,17 +348,24 @@ export function BottomPlayer() {
             >
               {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              style={{ accentColor: 'rgb(var(--kepo-accent))' }}
-              className="w-24 h-1 cursor-pointer"
-              aria-label="Volume"
-            />
+            <div className="group/slider relative w-24 flex items-center h-4">
+              <div className="pointer-events-none absolute inset-x-0 h-[4px] rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white"
+                  style={{ width: `${Math.min(100, Math.max(0, volume * 100))}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={volume}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                className="kepo-slider relative z-10 w-full"
+                aria-label="Volume"
+              />
+            </div>
           </div>
           <button
             type="button"
