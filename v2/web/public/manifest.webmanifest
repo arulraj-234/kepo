@@ -1,0 +1,21 @@
+{
+  "name": "Kepo Music",
+  "short_name": "Kepo",
+  "description": "Fast, minimal music streaming.",
+  "start_url": "/discover",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/kepo-mark-light.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

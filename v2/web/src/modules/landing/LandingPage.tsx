@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, setAuthSession } from '../../shared/api';
@@ -23,6 +24,7 @@ export function LandingPage() {
   const [recordAngle, setRecordAngle] = useState(0);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -331,13 +333,23 @@ export function LandingPage() {
                 <label className="block font-mono text-[10px] uppercase tracking-widest text-white/50 mb-1">
                   PASSWORD
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-transparent border-b border-white/25 focus:border-[#d92027] py-2 text-sm text-white outline-none transition-colors"
-                />
+                <div className="relative">
+                  <input
+                    type={showPw ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-transparent border-b border-white/25 focus:border-[#d92027] py-2 pr-8 text-sm text-white outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 text-white/45 hover:text-white cursor-pointer"
+                    aria-label={showPw ? 'Hide password' : 'Show password'}
+                  >
+                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <div className="pt-2 flex items-center justify-between gap-3">

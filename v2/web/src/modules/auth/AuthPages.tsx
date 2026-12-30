@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, setAuthSession } from '../../shared/api';
@@ -152,6 +153,7 @@ export function RegisterPage() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -188,14 +190,20 @@ export function RegisterPage() {
         <OAuthButtons onError={setError} />
 
         <form onSubmit={onSubmit} className="space-y-3">
-          <input
-            type="text"
-            required
-            placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 text-sm outline-none focus:border-white/25"
-          />
+          <div>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={30}
+              pattern="[A-Za-z0-9_]+"
+              placeholder="Username (letters, numbers, _)"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 text-sm outline-none focus:border-white/25"
+            />
+            <p className="text-[10px] text-brand-muted mt-1 px-1">3–30 chars: letters, numbers, underscores only.</p>
+          </div>
           <input
             type="email"
             required
@@ -204,15 +212,25 @@ export function RegisterPage() {
             onChange={(e) => setEmail(e.target.value)}
             className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 text-sm outline-none focus:border-white/25"
           />
-          <input
-            type="password"
-            required
-            minLength={6}
-            placeholder="Password (min 6 chars)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 text-sm outline-none focus:border-white/25"
-          />
+          <div className="relative">
+            <input
+              type={showPw ? 'text' : 'password'}
+              required
+              minLength={6}
+              placeholder="Password (min 6 chars)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-3 pr-10 text-sm outline-none focus:border-white/25"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-muted hover:text-white"
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+            >
+              {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
           <button
             type="submit"
             disabled={loading}

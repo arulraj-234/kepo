@@ -142,6 +142,15 @@ async def main() -> None:
                 assert r.status_code == 403, r.text
                 print("11. Admin stats & roadmap auth guard -> 403 OK")
 
+                # 12. Profile update & quality preference
+                r = await client.patch("/v2/auth/me", headers=headers, json={
+                    "first_name": "SmokeUpdated",
+                    "last_name": "Tester",
+                    "streaming_quality": "medium",
+                })
+                assert r.status_code == 200 and r.json()["user"]["streaming_quality"] == "medium", r.text
+                print("12. PATCH /v2/auth/me -> OK")
+
             finally:
                 # Cleanup temporary user (ON DELETE CASCADE clears all child rows)
                 if user_id:

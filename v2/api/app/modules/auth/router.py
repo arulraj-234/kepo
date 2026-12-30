@@ -57,6 +57,17 @@ class GoogleOAuthBody(BaseModel):
     redirect_uri: str = Field(min_length=10)
 
 
+class UpdateProfileBody(BaseModel):
+    first_name: str = Field(default="", max_length=60)
+    last_name: str = Field(default="", max_length=60)
+    streaming_quality: str = Field(default="high", pattern=r"^(auto|low|medium|high)$")
+
+
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 def _user_dict(row) -> dict:
     return {
         "id": str(row["id"]),
@@ -283,6 +294,69 @@ async def me(current_user: dict = Depends(get_current_user)):
     if not row:
         raise HTTPException(status_code=404, detail="User not found")
     return {"user": _user_dict(row)}
+
+
+@router.patch("/me")
+async def update_profile(body: UpdateProfileBody, current_user: dict = Depends(get_current_user)):
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    uid = current_user["sub"]
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            UPDATE users
+            SET first_name = $1, last_name = $2, streaming_quality = $3, updated_at = now()
+            WHERE id = $4::uuid
+            RETURNING id, username, email, role, first_name, last_name,
+                      avatar_url, streaming_quality, onboarding_completed
+            """,
+            body.first_name.strip(),
+            body.last_name.strip(),
+            body.streaming_quality,
+            uid,
+        )
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"{HOME_CACHE_PREFIX}:{uid}:%")
+    catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
+    catalog_cache.delete(f"tastes:{uid}")
+    return {"user": _user_dict(row)}
+
+
+@router.post("/change-password")
+async def change_password(body: ChangePasswordBody, current_user: dict = Depends(get_current_user)):
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    uid = current_user["sub"]
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT password_hash FROM users WHERE id = $1::uuid", uid)
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not await asyncio.to_thread(verify_password, body.current_password, row["password_hash"]):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+        new_hash = await asyncio.to_thread(hash_password, body.new_password)
+        await conn.execute(
+            "UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2::uuid",
+            new_hash,
+            uid,
+        )
+    return {"success": True}
+
+
+@router.delete("/me")
+async def delete_account(current_user: dict = Depends(get_current_user)):
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    uid = current_user["sub"]
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"{HOME_CACHE_PREFIX}:{uid}:%")
+        await conn.execute("DELETE FROM users WHERE id = $1::uuid", uid)
+    catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
+    catalog_cache.delete(f"tastes:{uid}")
+    return {"deleted": True}
 
 
 @router.post("/onboarding")
