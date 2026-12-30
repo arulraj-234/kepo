@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ListPlus, Play, Shuffle } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, getStoredUser, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { ShelfRow } from '../../shared/components/ShelfRow';
@@ -36,8 +36,15 @@ function getStoredFirstName(): string {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentTrack, isPlaying, likedIds, playTrack, addManyToQueue, toggleLike } = usePlayer();
-  const [mood, setMood] = useState('');
+  const mood = searchParams.get('mood') || '';
+  const setMood = (next: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (next) params.set('mood', next);
+    else params.delete('mood');
+    setSearchParams(params, { replace: true });
+  };
   const loggedIn = Boolean(getToken());
   const firstName = getStoredFirstName();
 
@@ -278,28 +285,30 @@ export function HomePage() {
         </section>
       ))}
 
-      {/* Artists */}
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold tracking-tight">{loggedIn && followingQuery.data?.artists?.length ? 'Your Artists' : 'Artists'}</h2>
-        {isLoading ? (
-          <ShelfSkeleton round />
-        ) : artistsShelf.length ? (
-          <ShelfRow>
-            {artistsShelf.map((artist) => (
-              <MediaCard
-                key={artist.id}
-                title={artist.name}
-                subtitle="Artist"
-                image={artist.image}
-                round
-                onClick={() => navigate(`/artist/${artist.id}`)}
-              />
-            ))}
-          </ShelfRow>
-        ) : (
-          <EmptyState title="No artists available right now" description="Try searching for your favorite artists." />
-        )}
-      </section>
+      {/* Artists (hidden in mood mode when empty so users don't see a dead empty state) */}
+      {(!mood || isLoading || artistsShelf.length > 0) && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold tracking-tight">{loggedIn && followingQuery.data?.artists?.length ? 'Your Artists' : 'Artists'}</h2>
+          {isLoading ? (
+            <ShelfSkeleton round />
+          ) : artistsShelf.length ? (
+            <ShelfRow>
+              {artistsShelf.map((artist) => (
+                <MediaCard
+                  key={artist.id}
+                  title={artist.name}
+                  subtitle="Artist"
+                  image={artist.image}
+                  round
+                  onClick={() => navigate(`/artist/${artist.id}`)}
+                />
+              ))}
+            </ShelfRow>
+          ) : (
+            <EmptyState title="No artists available right now" description="Try searching for your favorite artists." />
+          )}
+        </section>
+      )}
 
       {/* Trending Tracks */}
       <section className="space-y-3">

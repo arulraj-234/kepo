@@ -19,7 +19,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../shared/api';
 import { NowPlayingModal } from './NowPlayingModal';
@@ -36,6 +36,7 @@ export function BottomPlayer() {
     queueIndex,
     likedIds,
     isQueueOpen,
+    isNowPlayingOpen,
     shuffle,
     repeatMode,
     sleepMinutesLeft,
@@ -61,6 +62,15 @@ export function BottomPlayer() {
   const swipeStartX = useRef<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (!isQueueOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') toggleQueue();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isQueueOpen, toggleQueue]);
+
   if (!currentTrack) return null;
   const isLiked = likedIds.has(`${currentTrack.source}:${currentTrack.id}`);
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
@@ -79,8 +89,10 @@ export function BottomPlayer() {
         </div>
       )}
 
-      {isQueueOpen && (
-        <aside className="fixed bottom-36 md:bottom-22 left-2 right-2 md:left-auto md:right-4 z-50 md:w-80 max-h-[55vh] flex flex-col rounded-2xl bg-brand-surface/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl overflow-hidden">
+      {isQueueOpen && !isNowPlayingOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={toggleQueue} aria-hidden="true" />
+          <aside className="fixed bottom-36 md:bottom-22 left-2 right-2 md:left-auto md:right-4 z-50 md:w-80 max-h-[55vh] flex flex-col rounded-2xl bg-brand-surface/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
             <div>
               <h3 className="text-sm font-bold text-white">Up Next</h3>
@@ -186,9 +198,11 @@ export function BottomPlayer() {
             )}
           </div>
         </aside>
+        </>
       )}
 
       <footer
+        aria-hidden={isNowPlayingOpen}
         onTouchStart={(e) => {
           swipeStartX.current = e.touches[0].clientX;
         }}
@@ -204,7 +218,9 @@ export function BottomPlayer() {
           borderColor: 'rgba(var(--kepo-accent), 0.22)',
           boxShadow: '0 10px 35px -10px rgba(var(--kepo-accent), 0.18)',
         }}
-        className="fixed left-3 right-3 md:!bottom-0 md:left-0 md:right-0 z-40 h-16 md:h-20 rounded-2xl md:rounded-none bg-brand-surface/95 md:bg-brand-dark/95 backdrop-blur-xl border md:border-0 md:border-t px-3 md:px-6 flex items-center justify-between gap-3 md:gap-4 overflow-hidden transition-[border-color,box-shadow] duration-500"
+        className={`fixed left-3 right-3 md:!bottom-0 md:left-0 md:right-0 z-40 h-16 md:h-20 rounded-2xl md:rounded-none bg-brand-surface/95 md:bg-brand-dark/95 backdrop-blur-xl border md:border-0 md:border-t px-3 md:px-6 flex items-center justify-between gap-3 md:gap-4 overflow-hidden transition-[border-color,box-shadow] duration-500 ${
+          isNowPlayingOpen ? 'invisible pointer-events-none' : ''
+        }`}
       >
         {/* Mobile bottom hairline progress indicator */}
         <div className="md:hidden absolute bottom-0 inset-x-0 h-[2px] bg-white/[0.08]">

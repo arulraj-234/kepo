@@ -87,8 +87,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [queue, setQueue] = useState<Track[]>(initialState.queue);
   const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
-  const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
+  const [isNowPlayingOpen, setIsNowPlayingOpenState] = useState(false);
   const [nowPlayingTab, setNowPlayingTab] = useState<'lyrics' | 'queue' | null>(null);
+
+  const setIsNowPlayingOpen = useCallback((open: boolean) => {
+    setIsNowPlayingOpenState(open);
+    if (open) setIsQueueOpen(false);
+  }, []);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(initialState.currentTrack?.duration_sec || 0);
@@ -818,12 +823,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
         return;
       }
       if (!currentTrack) return;
       if (e.code === 'Space') {
+        // Never steal Space from focused buttons/links
+        if (tag === 'BUTTON' || tag === 'A' || target?.getAttribute('role') === 'button') return;
         e.preventDefault();
         togglePlay();
       } else if (e.code === 'ArrowRight') {
@@ -951,6 +959,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       clearQueue,
       playFromQueue,
       toggleQueue,
+      setIsNowPlayingOpen,
       openLyricsView,
       toggleShuffle,
       cycleRepeat,

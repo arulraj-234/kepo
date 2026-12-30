@@ -158,6 +158,29 @@ export function NowPlayingModal() {
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
 
+  // Lock background page scroll & reset menus whenever fullscreen modal opens/closes
+  useEffect(() => {
+    if (!isNowPlayingOpen) {
+      setSleepMenuOpen(false);
+      setPlaylistMenuOpen(false);
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (sleepMenuOpen) setSleepMenuOpen(false);
+        else if (playlistMenuOpen) setPlaylistMenuOpen(false);
+        else setIsNowPlayingOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isNowPlayingOpen, sleepMenuOpen, playlistMenuOpen, setIsNowPlayingOpen]);
+
   // Reset scroll position & resume auto-scroll whenever track changes
   useEffect(() => {
     setUserScrolled(false);
@@ -202,23 +225,21 @@ export function NowPlayingModal() {
       userScrolled ||
       syncedLines.length > 0 ||
       !plainLines.length ||
-      duration <= 0
+      estimatedPlainIdx < 0
     ) {
       return;
     }
     const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
     if (maxScroll <= 0) return;
-    const startPct = 0.06;
-    const endPct = 0.92;
-    const norm = Math.max(0, Math.min(1, (currentTime / duration - startPct) / (endPct - startPct)));
+    const norm = plainLines.length > 1 ? estimatedPlainIdx / (plainLines.length - 1) : 0;
     const targetTop = norm * maxScroll;
-    if (Math.abs(container.scrollTop - targetTop) < 6) return;
+    if (Math.abs(container.scrollTop - targetTop) < 8) return;
     programmaticScrollRef.current = true;
     container.scrollTo({ top: targetTop, behavior: 'smooth' });
     window.setTimeout(() => {
       programmaticScrollRef.current = false;
-    }, 350);
-  }, [currentTime, duration, isPlaying, tab, isNowPlayingOpen, autoScroll, userScrolled, syncedLines.length, plainLines.length]);
+    }, 450);
+  }, [estimatedPlainIdx, isPlaying, tab, isNowPlayingOpen, autoScroll, userScrolled, syncedLines.length, plainLines.length]);
 
   const handleUserScroll = () => {
     if (programmaticScrollRef.current || tab !== 'lyrics' || !autoScroll) return;
@@ -381,7 +402,9 @@ export function NowPlayingModal() {
             <span>{sleepMinutesLeft ? `${sleepMinutesLeft}m` : 'Timer'}</span>
           </button>
           {sleepMenuOpen && (
-            <div className="absolute right-0 top-11 z-50 w-40 rounded-xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5">
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setSleepMenuOpen(false)} aria-hidden="true" />
+              <div className="absolute right-0 top-11 z-50 w-40 rounded-xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5">
               {[15, 30, 60].map((m) => (
                 <button
                   key={m}
@@ -407,7 +430,8 @@ export function NowPlayingModal() {
                   Turn off
                 </button>
               )}
-            </div>
+              </div>
+            </>
           )}
         </div>
       </header>
@@ -420,8 +444,8 @@ export function NowPlayingModal() {
       >
         {/* Left / Center: Crisp Unadorned Artwork + Track Identity */}
         <div
-          className={`w-full mx-auto flex flex-col shrink-0 py-3 lg:py-0 transition-all duration-300 ${
-            tab ? 'max-w-[320px] sm:max-w-[360px] lg:max-w-[400px]' : 'max-w-[340px] sm:max-w-[420px] lg:max-w-[460px]'
+          className={`w-full mx-auto flex flex-col shrink-0 py-2 lg:py-0 transition-all duration-300 ${
+            tab ? 'max-w-[260px] sm:max-w-[320px] lg:max-w-[380px]' : 'max-w-[320px] sm:max-w-[400px] lg:max-w-[min(460px,54vh)]'
           }`}
         >
           <div
@@ -496,7 +520,9 @@ export function NowPlayingModal() {
                     <ListPlus className="w-5 h-5" />
                   </button>
                   {playlistMenuOpen && (
-                    <div className="absolute right-0 bottom-11 z-50 w-56 rounded-xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5">
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setPlaylistMenuOpen(false)} aria-hidden="true" />
+                      <div className="absolute right-0 bottom-11 z-50 w-56 rounded-xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5">
                       <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white/50">
                         Add to playlist
                       </p>
@@ -517,7 +543,8 @@ export function NowPlayingModal() {
                       ) : (
                         <p className="px-2.5 py-2 text-xs text-white/60">No playlists yet.</p>
                       )}
-                    </div>
+                      </div>
+                    </>
                   )}
                 </div>
               )}

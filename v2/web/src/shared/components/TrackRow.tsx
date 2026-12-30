@@ -127,10 +127,10 @@ export function TrackRow({
         >
           {track.title}
         </div>
-        <div className="text-xs text-brand-muted truncate flex items-center gap-1.5 mt-0.5">
+        <div className="text-xs text-brand-muted truncate mt-0.5">
           {track.explicit && (
             <span
-              className="shrink-0 px-1 py-0.5 rounded-[3px] bg-white/[0.14] font-mono text-[9px] font-bold leading-none text-white/80"
+              className="inline-block align-middle mr-1.5 px-1 py-0.5 rounded-[3px] bg-white/[0.14] font-mono text-[9px] font-bold leading-none text-white/80"
               title="Explicit"
             >
               E
@@ -138,7 +138,7 @@ export function TrackRow({
           )}
           {track.artists && track.artists.length > 0 ? (
             track.artists.slice(0, 2).map((a, i) => (
-              <span key={`${a.id || a.name}-${i}`} className="truncate">
+              <span key={`${a.id || a.name}-${i}`}>
                 {i > 0 && ', '}
                 {a.id && (a.source === 'jiosaavn' || a.source === 'deezer') ? (
                   <Link
@@ -198,7 +198,9 @@ export function TrackRow({
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 top-9 z-50 w-52 rounded-xl bg-brand-surface border border-white/[0.1] shadow-2xl p-1.5 space-y-0.5">
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+              <div className="absolute right-0 top-9 z-50 w-52 rounded-xl bg-brand-surface border border-white/[0.1] shadow-2xl p-1.5 space-y-0.5">
               <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand-muted">
                 Add to playlist
               </p>
@@ -229,6 +231,7 @@ export function TrackRow({
                 Close
               </button>
             </div>
+            </>
           )}
         </div>
       )}

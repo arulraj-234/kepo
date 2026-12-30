@@ -104,7 +104,10 @@ export function SearchPage() {
   });
 
   const tracks = data?.tracks ?? [];
-  const artists = data?.artists ?? [];
+  const rawArtists = data?.artists ?? [];
+  const artists = rawArtists.filter(
+    (a, idx, arr) => arr.findIndex((x) => x.name.trim().toLowerCase() === a.name.trim().toLowerCase()) === idx,
+  );
   const albums = data?.albums ?? [];
   const playlists = data?.playlists ?? [];
   const topResult = data?.top_result;
@@ -118,7 +121,8 @@ export function SearchPage() {
         <div className="relative max-w-xl">
           <SearchIcon className="w-4 h-4 text-brand-muted absolute left-4 top-1/2 -translate-y-1/2" />
           <input
-            type="search"
+            type="text"
+            data-kepo-search-input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="What do you want to listen to?"

@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, Home, Library, LogIn, LogOut, Search, Settings, Shield, WifiOff } from 'lucide-react';
-import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LandingPage } from '../modules/landing/LandingPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
@@ -55,8 +55,8 @@ function GlobalSearchShortcut() {
       e.preventDefault();
       navigate('/search');
       window.setTimeout(() => {
-        document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-      }, 60);
+        document.querySelector<HTMLInputElement>('[data-kepo-search-input]')?.focus();
+      }, 120);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -69,11 +69,13 @@ function BackButtonOverlayGuard() {
   const { isNowPlayingOpen, isQueueOpen, setIsNowPlayingOpen, toggleQueue } = usePlayer();
   useEffect(() => {
     if (!isNowPlayingOpen && !isQueueOpen) return;
-    window.history.pushState({ kepoOverlay: true }, '');
     const onPop = () => {
       if (isNowPlayingOpen) setIsNowPlayingOpen(false);
       else if (isQueueOpen) toggleQueue();
     };
+    if (!window.history.state?.kepoOverlay) {
+      window.history.pushState({ kepoOverlay: true }, '');
+    }
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [isNowPlayingOpen, isQueueOpen, setIsNowPlayingOpen, toggleQueue]);
@@ -114,11 +116,18 @@ function RouteFallback() {
 
 function ShellLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
+  const { currentTrack } = usePlayer();
   const [quickSearch, setQuickSearch] = useState('');
+  const onSearchRoute = location.pathname.startsWith('/search');
   const loggedIn = Boolean(getToken());
   const user = getStoredUser<User>();
   const isAdmin = user?.role === 'admin';
+
+  useEffect(() => {
+    if (!onSearchRoute) setQuickSearch('');
+  }, [onSearchRoute, location.pathname]);
   const sidebarPlaylistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
     queryFn: () => apiRequest<{ owned: PlaylistSummary[]; saved: PlaylistSummary[] }>('/v2/library/playlists'),
@@ -142,8 +151,12 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-brand-dark text-brand-primary">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-60 shrink-0 flex-col gap-1.5 p-3.5 border-r border-white/[0.06] sticky top-0 h-screen bg-[#070709]">
+      {/* Desktop Sidebar (adds bottom clearance when BottomPlayer is active so Sign In/Out is never covered) */}
+      <aside
+        className={`hidden md:flex w-60 shrink-0 flex-col gap-1.5 p-3.5 border-r border-white/[0.06] sticky top-0 h-screen bg-[#070709] ${
+          currentTrack ? 'pb-24' : ''
+        }`}
+      >
         <NavLink to="/discover" className="px-3 py-1.5 mb-1 inline-flex items-center">
           <img src="/kepo-logo-light.png" alt="Kepo" className="h-9 w-auto object-contain select-none" />
         </NavLink>
@@ -234,26 +247,28 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
               <ChevronRight className="w-4 h-4" />
             </button>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const q = quickSearch.trim();
-                navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
-              }}
-              className="relative flex-1 ml-2"
-            >
-              <Search className="w-3.5 h-3.5 text-brand-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="What do you want to listen to?"
-                className="w-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border border-white/[0.06] focus:border-white/25 rounded-full py-2 pl-9 pr-9 text-xs text-white placeholder:text-brand-muted outline-none transition-colors"
-              />
-              <kbd className="pointer-events-none hidden lg:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[9px] text-white/50 absolute right-2.5 top-1/2 -translate-y-1/2">
-                /
-              </kbd>
-            </form>
+            {!onSearchRoute && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = quickSearch.trim();
+                  navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+                }}
+                className="relative flex-1 ml-2"
+              >
+                <Search className="w-3.5 h-3.5 text-brand-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder="What do you want to listen to?"
+                  className="w-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border border-white/[0.06] focus:border-white/25 rounded-full py-2 pl-9 pr-9 text-xs text-white placeholder:text-brand-muted outline-none transition-colors"
+                />
+                <kbd className="pointer-events-none hidden lg:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[9px] text-white/50 absolute right-2.5 top-1/2 -translate-y-1/2">
+                  /
+                </kbd>
+              </form>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -394,7 +409,7 @@ export function App() {
             <GlobalSearchShortcut />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                <Route path="/login" element={<LandingPage />} />
+                <Route path="/login" element={<LandingPage defaultLoginOpen />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/auth/callback" element={<AuthCallbackPage />} />
                 <Route path="/onboarding" element={<OnboardingPage />} />

@@ -1,5 +1,5 @@
 import { ArrowRight, Eye, EyeOff, Mic2, Radio, Search, Sparkles, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, setAuthSession } from '../../shared/api';
 import { isDirectGoogleConfigured, isEmbeddedAndroidWebView, startDirectGoogleOAuth } from '../../shared/googleAuth';
@@ -17,10 +17,33 @@ function GoogleIcon() {
   );
 }
 
-export function LandingPage() {
+export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: boolean }) {
   const navigate = useNavigate();
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(defaultLoginOpen);
   const [vinylHovered, setVinylHovered] = useState(false);
+  const vinylRef = useRef<HTMLDivElement | null>(null);
+  const vinylAnimRef = useRef<Animation | null>(null);
+
+  // Smooth Web Animations API spin so hover speeds up/slows down with ZERO angle snap!
+  useEffect(() => {
+    const el = vinylRef.current;
+    if (!el || typeof el.animate !== 'function') return;
+    const anim = el.animate(
+      [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+      { duration: 28000, iterations: Infinity, easing: 'linear' },
+    );
+    vinylAnimRef.current = anim;
+    return () => {
+      anim.cancel();
+      vinylAnimRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const anim = vinylAnimRef.current;
+    if (!anim) return;
+    anim.playbackRate = vinylHovered ? 2.6 : 1;
+  }, [vinylHovered]);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -44,6 +67,10 @@ export function LandingPage() {
       setError(err instanceof Error ? err.message : 'Google sign-in failed');
     }
   };
+
+  useEffect(() => {
+    if (defaultLoginOpen) setLoginOpen(true);
+  }, [defaultLoginOpen]);
 
   useEffect(() => {
     if (!loginOpen) return;
@@ -134,7 +161,7 @@ export function LandingPage() {
       {/* Main Split Hero — zero overlapping text on vinyl, fits cleanly on desktop & mobile */}
       <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 py-8 lg:py-0 flex flex-col-reverse lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] items-center gap-10 lg:gap-12">
         {/* Left: Editorial Copy & Clear Primary CTAs */}
-        <div className="w-full max-w-xl text-center lg:text-left space-y-6 animate-blur-fade">
+        <div className="w-full max-w-xl text-center lg:text-left space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.09] text-[11px] font-mono uppercase tracking-[0.16em] text-white/75">
             <span className="w-1.5 h-1.5 rounded-full bg-white" />
             Raw sound · Zero clutter
@@ -195,11 +222,11 @@ export function LandingPage() {
               }`}
             />
 
-            {/* Rotating grooved vinyl disc (ONLY the disc & sheen spin — never the center logo!) */}
+            {/* Rotating grooved vinyl disc (smooth playbackRate change — zero snapping, label stays upright!) */}
             <div
-              className="absolute inset-0 rounded-full animate-[spin_28s_linear_infinite]"
+              ref={vinylRef}
+              className="absolute inset-0 rounded-full"
               style={{
-                animationDuration: vinylHovered ? '10s' : '28s',
                 background: [
                   'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.11) 26deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.09) 210deg, transparent 244deg)',
                   'repeating-radial-gradient(circle at center, #0e0e11 0px, #0e0e11 2px, #19191f 3px, #0a0a0d 4px)',
