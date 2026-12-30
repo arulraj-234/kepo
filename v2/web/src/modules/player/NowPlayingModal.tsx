@@ -22,6 +22,7 @@ import {
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
+import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
 
@@ -69,6 +70,7 @@ export function NowPlayingModal() {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const headerTouchYRef = useRef<number | null>(null);
   const qc = useQueryClient();
+  const { showToast } = useToast();
   const loggedIn = Boolean(getToken());
 
   const lyricsId =
@@ -124,6 +126,7 @@ export function NowPlayingModal() {
         await navigator.share({ title: currentTrack.title, text });
       } else {
         await navigator.clipboard.writeText(text);
+        showToast('Track info copied');
       }
       setSharedOk(true);
       setTimeout(() => setSharedOk(false), 1200);

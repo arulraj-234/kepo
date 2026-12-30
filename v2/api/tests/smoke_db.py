@@ -102,16 +102,20 @@ async def main() -> None:
                 assert len(r.json()["tracks"]) == 1, r.text
                 print("7. User playlist (0 tracks -> 1 track) -> OK")
 
-                # 8. Stream history
+                # 8. Stream history + listen_seconds progress patch
                 r = await client.post("/v2/playback/stream", headers=headers, json={
                     "source": "jiosaavn", "external_id": "smoke_track_1",
                     "title": "Smoke Test Track", "artist_names": "Arijit Singh",
                     "duration_seconds": 210, "snapshot": sample_track,
                 })
                 assert r.status_code == 200, r.text
+                stream_id = r.json().get("stream_id")
+                assert stream_id, r.text
+                rp = await client.patch(f"/v2/playback/stream/{stream_id}", headers=headers, json={"listen_seconds": 45})
+                assert rp.status_code == 200, rp.text
                 r = await client.get("/v2/playback/recent", headers=headers)
                 assert len(r.json()["tracks"]) == 1, r.text
-                print("8. Playback stream + recent -> OK")
+                print("8. Playback stream + progress patch + recent -> OK")
 
                 # 9. Persistent catalog_cache write on /v2/catalog/home
                 r = await client.get("/v2/catalog/home", headers=headers)

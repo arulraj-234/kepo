@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, formatDuration, getToken } from '../api';
 import type { PlaylistSummary, Track } from '../types';
+import { useToast } from '../ToastContext';
 import { usePlayer } from '../../modules/player/PlayerContext';
 import { EqualizerBars } from './EqualizerBars';
 
@@ -27,6 +28,7 @@ export function TrackRow({
   onRemove?: () => void;
 }) {
   const { addToQueue, playNextInQueue } = usePlayer();
+  const { showToast } = useToast();
   const qc = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addedTo, setAddedTo] = useState<string | null>(null);
@@ -50,12 +52,17 @@ export function TrackRow({
       }),
     onSuccess: (_data, playlistId) => {
       setAddedTo(playlistId);
+      const plName = playlistsQuery.data?.owned.find((p) => p.id === playlistId)?.title;
+      showToast(plName ? `Added to "${plName}"` : 'Added to playlist');
       qc.invalidateQueries({ queryKey: ['library', 'playlists'] });
       qc.invalidateQueries({ queryKey: ['playlist', 'local', playlistId] });
       setTimeout(() => {
         setAddedTo(null);
         setMenuOpen(false);
       }, 650);
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : 'Failed to add to playlist', 'error');
     },
   });
 

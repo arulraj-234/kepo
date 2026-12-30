@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Play, Search as SearchIcon, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { SpotlightCard } from '../../shared/components/Effects';
@@ -45,16 +45,29 @@ function readRecentSearches(): string[] {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentTrack, isPlaying, likedIds, playTrack, toggleLike } = usePlayer();
-  const [input, setInput] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [tab, setTab] = useState<SearchTab>('all');
+  const initialQ = searchParams.get('q') || '';
+  const initialTypeRaw = searchParams.get('type') || 'all';
+  const initialType: SearchTab = ['all', 'tracks', 'artists', 'albums', 'playlists'].includes(initialTypeRaw)
+    ? (initialTypeRaw as SearchTab)
+    : 'all';
+  const [input, setInput] = useState(initialQ);
+  const [debounced, setDebounced] = useState(initialQ.trim());
+  const [tab, setTab] = useState<SearchTab>(initialType);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
 
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(input.trim()), 280);
+    const t = setTimeout(() => {
+      const next = input.trim();
+      setDebounced(next);
+      const params = new URLSearchParams();
+      if (next) params.set('q', next);
+      if (next && tab !== 'all') params.set('type', tab);
+      setSearchParams(params, { replace: true });
+    }, 280);
     return () => clearTimeout(t);
-  }, [input]);
+  }, [input, tab, setSearchParams]);
 
   // Save valid queries to recent searches
   useEffect(() => {

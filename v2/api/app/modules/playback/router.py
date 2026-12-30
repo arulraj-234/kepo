@@ -27,23 +27,51 @@ class SkipEventBody(BaseModel):
     external_id: str = Field(min_length=1)
 
 
+class StreamProgressBody(BaseModel):
+    listen_seconds: int = Field(ge=0, le=86400)
+
+
 @router.post("/stream")
 async def record_stream(body: StreamEventBody, current_user: dict = Depends(get_current_user)):
     pool = get_pool()
     if not pool:
         raise HTTPException(status_code=503, detail="Database not configured")
     async with pool.acquire() as conn:
-        await conn.execute(
+        stream_id = await conn.fetchval(
             """
             INSERT INTO streams
               (user_id, source, external_id, title, artist_names, genre, language, cover_url, listen_seconds, duration_seconds, snapshot)
             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+            RETURNING id
             """,
             current_user["sub"], body.source, body.external_id, body.title, body.artist_names,
             body.genre, body.language, body.cover_url, body.listen_seconds, body.duration_seconds,
             json.dumps(body.snapshot),
         )
-    return {"recorded": True}
+    return {"recorded": True, "stream_id": stream_id}
+
+
+@router.patch("/stream/{stream_id}")
+async def update_stream_progress(
+    stream_id: int,
+    body: StreamProgressBody,
+    current_user: dict = Depends(get_current_user),
+):
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE streams
+            SET listen_seconds = GREATEST(listen_seconds, $1)
+            WHERE id = $2 AND user_id = $3::uuid
+            """,
+            body.listen_seconds,
+            stream_id,
+            current_user["sub"],
+        )
+    return {"updated": True}
 
 
 @router.post("/skip")

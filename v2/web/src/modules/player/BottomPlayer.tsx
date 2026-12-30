@@ -12,6 +12,7 @@ import {
   SkipForward,
   Trash2,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useRef } from 'react';
@@ -298,7 +299,15 @@ export function BottomPlayer() {
             <ListMusic className="w-4 h-4" />
           </button>
           <div className="hidden md:flex items-center gap-2">
-            <Volume2 className="w-4 h-4 text-brand-muted" />
+            <button
+              type="button"
+              onClick={() => setVolume(volume > 0 ? 0 : 0.8)}
+              className="text-brand-muted hover:text-white transition-colors"
+              aria-label={volume === 0 ? 'Unmute' : 'Mute'}
+              title={volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
+            >
+              {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
             <input
               type="range"
               min={0}
@@ -308,6 +317,7 @@ export function BottomPlayer() {
               onChange={(e) => setVolume(Number(e.target.value))}
               style={{ accentColor: 'rgb(var(--kepo-accent))' }}
               className="w-24 h-1 cursor-pointer"
+              aria-label="Volume"
             />
           </div>
           <button

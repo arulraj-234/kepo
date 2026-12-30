@@ -1,7 +1,35 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getToken } from '../../shared/api';
 import { extractCoverAccent } from '../../shared/color';
+import { useToast } from '../../shared/ToastContext';
 import type { Track } from '../../shared/types';
+
+const PLAYER_STATE_KEY = 'kepo_player_state_v1';
+
+interface SavedPlayerState {
+  currentTrack: Track | null;
+  queue: Track[];
+  queueIndex: number;
+}
+
+function readSavedPlayerState(): SavedPlayerState {
+  try {
+    const raw = localStorage.getItem(PLAYER_STATE_KEY);
+    if (!raw) return { currentTrack: null, queue: [], queueIndex: -1 };
+    const parsed = JSON.parse(raw) as Partial<SavedPlayerState>;
+    const queue = Array.isArray(parsed.queue) ? parsed.queue.slice(0, 60) : [];
+    const queueIndex =
+      typeof parsed.queueIndex === 'number' && parsed.queueIndex >= 0 && parsed.queueIndex < queue.length
+        ? parsed.queueIndex
+        : queue.length > 0
+          ? 0
+          : -1;
+    const currentTrack = parsed.currentTrack && parsed.currentTrack.id ? parsed.currentTrack : queue[queueIndex] || null;
+    return { currentTrack, queue, queueIndex };
+  } catch {
+    return { currentTrack: null, queue: [], queueIndex: -1 };
+  }
+}
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -47,15 +75,17 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 const PlaybackTimeContext = createContext<number>(0);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
+  const { showToast } = useToast();
+  const initialState = useMemo(() => readSavedPlayerState(), []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
-  const [queue, setQueue] = useState<Track[]>([]);
-  const [queueIndex, setQueueIndex] = useState(-1);
+  const [currentTrack, setCurrentTrack] = useState<Track | null>(initialState.currentTrack);
+  const [queue, setQueue] = useState<Track[]>(initialState.queue);
+  const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(initialState.currentTrack?.duration_sec || 0);
   const [shuffle, setShuffle] = useState(() => localStorage.getItem('kepo_shuffle') === '1');
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
     const saved = localStorage.getItem('kepo_repeat');
@@ -86,6 +116,67 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const consecutiveSkipRef = useRef(0);
   const stallTimerRef = useRef<number | null>(null);
   const recoverFnRef = useRef<((reason: 'error' | 'stall') => void) | null>(null);
+  const activeStreamIdRef = useRef<number | null>(null);
+  const listenAccumRef = useRef<number>(0);
+  const lastPlayingTickRef = useRef<number | null>(null);
+  const lastFlushedSecRef = useRef<number>(0);
+
+  const flushListenProgress = useCallback(() => {
+    if (lastPlayingTickRef.current !== null) {
+      listenAccumRef.current += (Date.now() - lastPlayingTickRef.current) / 1000;
+      lastPlayingTickRef.current = null;
+    }
+    const streamId = activeStreamIdRef.current;
+    const secs = Math.floor(listenAccumRef.current);
+    if (!streamId || !getToken() || secs <= lastFlushedSecRef.current || secs < 2) return;
+    lastFlushedSecRef.current = secs;
+    apiRequest(`/v2/playback/stream/${streamId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ listen_seconds: secs }),
+    }).catch(() => {});
+  }, []);
+
+  const recordSkipIfEarly = useCallback(() => {
+    const track = activeTrackRef.current;
+    if (!track || !getToken()) return;
+    const listened =
+      listenAccumRef.current + (lastPlayingTickRef.current !== null ? (Date.now() - lastPlayingTickRef.current) / 1000 : 0);
+    const dur = track.duration_sec || 0;
+    const earlyThreshold = dur > 0 ? Math.min(30, dur * 0.5) : 30;
+    if (listened > 0 && listened < earlyThreshold) {
+      apiRequest('/v2/playback/skip', {
+        method: 'POST',
+        body: JSON.stringify({ source: track.source, external_id: track.id }),
+      }).catch(() => {});
+    }
+  }, []);
+
+  // Persist currentTrack & queue across page reloads
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        PLAYER_STATE_KEY,
+        JSON.stringify({
+          currentTrack,
+          queue: queue.slice(0, 60),
+          queueIndex: queueIndex < 60 ? queueIndex : 0,
+        }),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [currentTrack, queue, queueIndex]);
+
+  // Flush listening seconds when tab closes/hides
+  useEffect(() => {
+    const onHide = () => flushListenProgress();
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('beforeunload', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('beforeunload', onHide);
+    };
+  }, [flushListenProgress]);
 
   const clearStallTimer = useCallback(() => {
     if (stallTimerRef.current !== null) {
@@ -138,10 +229,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setPlaybackError('');
       retryCountRef.current = 0;
       consecutiveSkipRef.current = 0;
+      if (lastPlayingTickRef.current === null) {
+        lastPlayingTickRef.current = Date.now();
+      }
       clearStallTimer();
     };
     const onPause = () => {
       setIsPlaying(false);
+      flushListenProgress();
       clearStallTimer();
     };
     const onWaiting = () => {
@@ -178,7 +273,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.removeEventListener('canplay', onCanPlay);
       audio.removeEventListener('error', onError);
     };
-  }, [clearStallTimer]);
+  }, [clearStallTimer, flushListenProgress]);
 
   // Update subtle --kepo-accent CSS variable from active track cover art
   useEffect(() => {
@@ -241,7 +336,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const recordStream = useCallback((track: Track) => {
     if (!getToken()) return;
-    apiRequest('/v2/playback/stream', {
+    const reqId = activeReqRef.current;
+    apiRequest<{ stream_id?: number }>('/v2/playback/stream', {
       method: 'POST',
       body: JSON.stringify({
         source: track.source,
@@ -255,7 +351,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         duration_seconds: track.duration_sec || 0,
         snapshot: track,
       }),
-    }).catch(() => {});
+    })
+      .then((res) => {
+        if (reqId === activeReqRef.current && res?.stream_id) {
+          activeStreamIdRef.current = res.stream_id;
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const inferBitrate = (url: string) =>
@@ -377,6 +479,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     async (track: Track) => {
       const audio = audioRef.current;
       if (!audio) return;
+      flushListenProgress();
+      activeStreamIdRef.current = null;
+      listenAccumRef.current = 0;
+      lastPlayingTickRef.current = null;
+      lastFlushedSecRef.current = 0;
       clearStallTimer();
       const reqId = ++activeReqRef.current;
       activeTrackRef.current = track;
@@ -426,7 +533,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       });
       recordStream({ ...track, audio_url: resolved.url });
     },
-    [clearStallTimer, recordStream, resolveAudio],
+    [clearStallTimer, flushListenProgress, recordStream, resolveAudio],
   );
 
   // Background pre-resolve the next track in queue so transitions are 0ms
@@ -454,7 +561,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const addToQueue = useCallback((track: Track) => {
     setQueue((prev) => [...prev, track]);
-  }, []);
+    showToast(`Added "${track.title}" to queue`);
+  }, [showToast]);
 
   const playNextInQueue = useCallback(
     (track: Track) => {
@@ -468,8 +576,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         next.splice(insertAt, 0, track);
         return next;
       });
+      showToast(`Playing "${track.title}" next`);
     },
-    [currentTrack, queueIndex, playTrack],
+    [currentTrack, queueIndex, playTrack, showToast],
   );
 
   const removeFromQueue = useCallback((index: number) => {
@@ -543,8 +652,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [clearStallTimer, currentTrack, startAudio]);
 
-  const playNext = useCallback(async () => {
-    if (repeatMode === 'one' && currentTrack && audioRef.current) {
+  const playNext = useCallback(async (isManualSkip = true) => {
+    if (isManualSkip) {
+      recordSkipIfEarly();
+    }
+    if (repeatMode === 'one' && currentTrack && audioRef.current && !isManualSkip) {
+      flushListenProgress();
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => {});
       return;
@@ -595,13 +708,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     shouldPlayRef.current = false;
     setIsPlaying(false);
-  }, [repeatMode, currentTrack, resolvedTrackId, queue, queueIndex, shuffle, autoplay, startAudio]);
+  }, [repeatMode, currentTrack, resolvedTrackId, queue, queueIndex, shuffle, autoplay, startAudio, flushListenProgress, recordSkipIfEarly]);
 
   // Wire auto-skip fallback so an unplayable track in a queue/playlist never halts the session
   useEffect(() => {
     skipFallbackRef.current = queue.length > 1 || autoplay
       ? () => {
-          void playNext();
+          void playNext(false);
         }
       : null;
   }, [queue.length, autoplay, playNext]);
@@ -622,9 +735,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     audio.onended = () => {
-      void playNext();
+      flushListenProgress();
+      void playNext(false);
     };
-  }, [playNext]);
+  }, [flushListenProgress, playNext]);
 
   const seek = useCallback((seconds: number) => {
     if (!audioRef.current) return;

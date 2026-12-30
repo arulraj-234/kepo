@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LandingPage } from '../modules/landing/LandingPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider } from '../modules/player/PlayerContext';
+import { ToastProvider } from '../shared/ToastContext';
 import { clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import type { User } from '../shared/types';
 
@@ -217,28 +218,30 @@ export function App() {
 
   return (
     <AppErrorBoundary>
-      <PlayerProvider>
-        <BrowserRouter>
-          <Suspense fallback={<RouteFallback />}>
-            <Routes>
-              <Route path="/login" element={<LandingPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/auth/callback" element={<AuthCallbackPage />} />
-              <Route path="/onboarding" element={<OnboardingPage />} />
-              <Route path="/" element={<RootEntry />} />
-              <Route path="/discover" element={<ShellLayout><HomePage /></ShellLayout>} />
-              <Route path="/search" element={<ShellLayout><SearchPage /></ShellLayout>} />
-              <Route path="/library" element={<ShellLayout><LibraryPage /></ShellLayout>} />
-              <Route path="/stats" element={<ShellLayout><StatsPage /></ShellLayout>} />
-              <Route path="/admin" element={<AdminPage />} />
-              <Route path="/library/playlist/:id" element={<ShellLayout><PlaylistDetailPage isLocal /></ShellLayout>} />
-              <Route path="/artist/:id" element={<ShellLayout><ArtistDetailPage /></ShellLayout>} />
-              <Route path="/album/:id" element={<ShellLayout><AlbumDetailPage /></ShellLayout>} />
-              <Route path="/playlist/:id" element={<ShellLayout><PlaylistDetailPage /></ShellLayout>} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </PlayerProvider>
+      <ToastProvider>
+        <PlayerProvider>
+          <BrowserRouter>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/login" element={<LandingPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/auth/callback" element={<AuthCallbackPage />} />
+                <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/" element={<RootEntry />} />
+                <Route path="/discover" element={<ShellLayout><HomePage /></ShellLayout>} />
+                <Route path="/search" element={<ShellLayout><SearchPage /></ShellLayout>} />
+                <Route path="/library" element={<ShellLayout><LibraryPage /></ShellLayout>} />
+                <Route path="/stats" element={<ShellLayout><StatsPage /></ShellLayout>} />
+                <Route path="/admin" element={<AdminPage />} />
+                <Route path="/library/playlist/:id" element={<ShellLayout><PlaylistDetailPage isLocal /></ShellLayout>} />
+                <Route path="/artist/:id" element={<ShellLayout><ArtistDetailPage /></ShellLayout>} />
+                <Route path="/album/:id" element={<ShellLayout><AlbumDetailPage /></ShellLayout>} />
+                <Route path="/playlist/:id" element={<ShellLayout><PlaylistDetailPage /></ShellLayout>} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </PlayerProvider>
+      </ToastProvider>
     </AppErrorBoundary>
   );
 }
