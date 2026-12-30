@@ -164,6 +164,7 @@ export function LibraryPage() {
                 title={pl.title}
                 subtitle={`${pl.song_count} ${pl.song_count === 1 ? 'track' : 'tracks'}`}
                 image={pl.cover_url}
+                images={pl.cover_urls}
                 onClick={() => navigate(`/library/playlist/${pl.id}`)}
               />
             ))}

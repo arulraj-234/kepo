@@ -55,6 +55,7 @@ export interface PlaylistSummary {
   title: string;
   description?: string;
   cover_url: string;
+  cover_urls?: string[];
   song_count: number;
   language?: string;
   is_user_owned: boolean;

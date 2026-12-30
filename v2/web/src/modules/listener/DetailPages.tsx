@@ -297,9 +297,28 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
       </button>
 
       <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6">
-        {data.cover_url && (
+        {data.cover_url ? (
           <img src={data.cover_url} alt={data.title} className="w-40 h-40 rounded-2xl object-cover shadow-2xl" />
-        )}
+        ) : (() => {
+          const collage = data.tracks.map((t) => t.cover_url).filter(Boolean).slice(0, 4);
+          if (collage.length >= 4) {
+            return (
+              <div className="w-40 h-40 rounded-2xl overflow-hidden grid grid-cols-2 grid-rows-2 shadow-2xl shrink-0">
+                {collage.map((src, i) => (
+                  <img key={`${src}-${i}`} src={src} alt="" className="w-full h-full object-cover" />
+                ))}
+              </div>
+            );
+          }
+          if (collage.length > 0) {
+            return <img src={collage[0]} alt={data.title} className="w-40 h-40 rounded-2xl object-cover shadow-2xl" />;
+          }
+          return (
+            <div className="w-40 h-40 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-center text-4xl font-black text-white/40 shadow-2xl shrink-0">
+              {data.title.slice(0, 1).toUpperCase()}
+            </div>
+          );
+        })()}
         <div className="text-center sm:text-left">
           <p className="text-xs uppercase tracking-widest text-brand-muted font-semibold">
             {isLocal ? 'Your Playlist' : 'Playlist'}

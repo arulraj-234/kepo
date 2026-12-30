@@ -254,7 +254,25 @@ export function OnboardingPage() {
   const [genres, setGenres] = useState<string[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
   const [artists, setArtists] = useState<string[]>([]);
+  const [artistQuery, setArtistQuery] = useState('');
+  const [artistHits, setArtistHits] = useState<{ id: string; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const q = artistQuery.trim();
+    if (q.length < 2) {
+      setArtistHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      apiRequest<{ artists?: { id: string; name: string }[] }>(
+        `/v2/catalog/search?q=${encodeURIComponent(q)}&type=artists&limit=6`,
+      )
+        .then((res) => setArtistHits(res.artists || []))
+        .catch(() => setArtistHits([]));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [artistQuery]);
 
   const toggle = (list: string[], setList: (next: string[]) => void, value: string) => {
     setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -317,8 +335,32 @@ export function OnboardingPage() {
 
         <section className="space-y-2.5">
           <h2 className="text-xs font-bold uppercase tracking-wider text-brand-muted">Artists</h2>
+          <input
+            type="search"
+            value={artistQuery}
+            onChange={(e) => setArtistQuery(e.target.value)}
+            placeholder="Search any artist to add..."
+            className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-3.5 py-2 text-xs text-white outline-none focus:border-white/30"
+          />
+          {artistHits.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {artistHits.map((hit) => (
+                <button
+                  key={hit.id}
+                  type="button"
+                  onClick={() => {
+                    toggle(artists, setArtists, hit.name);
+                  }}
+                  className={chipClass(artists.includes(hit.name))}
+                >
+                  {artists.includes(hit.name) ? '✓ ' : '+ '}
+                  {hit.name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
-            {ARTISTS.map((a) => (
+            {Array.from(new Set([...ARTISTS, ...artists])).map((a) => (
               <button key={a} type="button" onClick={() => toggle(artists, setArtists, a)} className={chipClass(artists.includes(a))}>
                 {a}
               </button>

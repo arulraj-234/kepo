@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronUp,
   Heart,
   ListMusic,
   Loader2,
@@ -15,7 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../shared/api';
 import { NowPlayingModal } from './NowPlayingModal';
@@ -41,6 +43,7 @@ export function BottomPlayer() {
     playPrev,
     playFromQueue,
     removeFromQueue,
+    moveInQueue,
     clearQueue,
     toggleQueue,
     setIsNowPlayingOpen,
@@ -52,6 +55,7 @@ export function BottomPlayer() {
   } = usePlayer();
 
   const swipeStartX = useRef<number | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   if (!currentTrack) return null;
   const isLiked = likedIds.has(`${currentTrack.source}:${currentTrack.id}`);
@@ -108,11 +112,21 @@ export function BottomPlayer() {
                 return (
                   <div
                     key={`${t.source}:${t.id}:${idx}`}
+                    draggable
+                    onDragStart={() => setDragIdx(idx)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragIdx !== null && dragIdx !== idx) {
+                        moveInQueue(dragIdx, idx);
+                      }
+                      setDragIdx(null);
+                    }}
+                    onDragEnd={() => setDragIdx(null)}
                     onClick={() => playFromQueue(idx)}
                     style={active ? { backgroundColor: 'rgba(var(--kepo-accent), 0.10)' } : undefined}
-                    className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition-colors ${
-                      active ? '' : 'hover:bg-white/[0.05]'
-                    }`}
+                    className={`group flex items-center gap-2 px-2.5 py-2 rounded-xl cursor-pointer transition-colors ${
+                      dragIdx === idx ? 'opacity-50' : ''
+                    } ${active ? '' : 'hover:bg-white/[0.05]'}`}
                   >
                     <img
                       src={t.cover_url}
@@ -130,19 +144,38 @@ export function BottomPlayer() {
                       </p>
                       <p className="text-[11px] text-brand-muted truncate">{t.artist_name}</p>
                     </div>
-                    {!active && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeFromQueue(idx);
-                        }}
-                        className="p-1 text-brand-muted opacity-0 group-hover:opacity-100 hover:text-red-300"
-                        aria-label="Remove from queue"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => moveInQueue(idx, idx - 1)}
+                          className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-white"
+                          aria-label="Move up"
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {idx < queue.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => moveInQueue(idx, idx + 1)}
+                          className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-white"
+                          aria-label="Move down"
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {!active && (
+                        <button
+                          type="button"
+                          onClick={() => removeFromQueue(idx)}
+                          className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-300"
+                          aria-label="Remove from queue"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })

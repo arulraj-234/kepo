@@ -5,17 +5,20 @@ export function MediaCard({
   title,
   subtitle,
   image,
+  images,
   round = false,
   onClick,
 }: {
   title: string;
   subtitle?: string;
   image?: string;
+  images?: string[];
   round?: boolean;
   onClick: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const initial = (title || 'K').trim().slice(0, 1).toUpperCase();
+  const collage = !round && images ? images.filter(Boolean).slice(0, 4) : [];
 
   return (
     <button
@@ -28,7 +31,20 @@ export function MediaCard({
           round ? 'rounded-full' : 'rounded-xl'
         }`}
       >
-        {image && !failed ? (
+        {collage.length >= 4 ? (
+          <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
+            {collage.map((src, i) => (
+              <img
+                key={`${src}-${i}`}
+                src={src}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
+            ))}
+          </div>
+        ) : image && !failed ? (
           <img
             src={image}
             alt={title}

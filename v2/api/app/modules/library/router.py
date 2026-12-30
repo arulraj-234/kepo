@@ -136,7 +136,21 @@ async def list_user_playlists(current_user: dict = Depends(get_current_user)):
         own = await conn.fetch(
             """
             SELECT p.id, p.title, p.description, p.cover_url, p.is_public,
-                   COUNT(pt.external_id)::int AS song_count
+                   COUNT(pt.external_id)::int AS song_count,
+                   COALESCE(
+                       (
+                           SELECT ARRAY_AGG(cover ORDER BY pos)
+                           FROM (
+                               SELECT pt2.snapshot->>'cover_url' AS cover, pt2.position AS pos
+                               FROM playlist_tracks pt2
+                               WHERE pt2.playlist_id = p.id
+                                 AND COALESCE(pt2.snapshot->>'cover_url', '') != ''
+                               ORDER BY pt2.position ASC, pt2.added_at ASC
+                               LIMIT 4
+                           ) c
+                       ),
+                       ARRAY[]::text[]
+                   ) AS cover_urls
             FROM playlists p
             LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
             WHERE p.user_id = $1::uuid
@@ -156,7 +170,8 @@ async def list_user_playlists(current_user: dict = Depends(get_current_user)):
                 "source": "local",
                 "title": r["title"],
                 "description": r["description"],
-                "cover_url": r["cover_url"],
+                "cover_url": r["cover_url"] or (r["cover_urls"][0] if r["cover_urls"] else ""),
+                "cover_urls": list(r["cover_urls"] or []),
                 "song_count": r["song_count"],
                 "is_user_owned": True,
             }

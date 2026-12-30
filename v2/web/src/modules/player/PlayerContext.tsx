@@ -55,6 +55,7 @@ interface PlayerContextValue {
   addToQueue: (track: Track) => void;
   playNextInQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
+  moveInQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   playFromQueue: (index: number) => void;
   toggleQueue: () => void;
@@ -590,6 +591,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setQueueIndex((prevIdx) => (index < prevIdx ? prevIdx - 1 : prevIdx));
   }, []);
 
+  const moveInQueue = useCallback((fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return;
+    setQueue((prev) => {
+      if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, item);
+      return next;
+    });
+    setQueueIndex((prevIdx) => {
+      if (prevIdx === fromIndex) return toIndex;
+      if (fromIndex < prevIdx && toIndex >= prevIdx) return prevIdx - 1;
+      if (fromIndex > prevIdx && toIndex <= prevIdx) return prevIdx + 1;
+      return prevIdx;
+    });
+  }, []);
+
   const clearQueue = useCallback(() => {
     if (!currentTrack) {
       setQueue([]);
@@ -869,6 +887,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       addToQueue,
       playNextInQueue,
       removeFromQueue,
+      moveInQueue,
       clearQueue,
       playFromQueue,
       toggleQueue,
@@ -906,6 +925,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       addToQueue,
       playNextInQueue,
       removeFromQueue,
+      moveInQueue,
       clearQueue,
       playFromQueue,
       toggleQueue,
