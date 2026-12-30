@@ -80,6 +80,7 @@ export function NowPlayingModal() {
     queueIndex,
     likedIds,
     isNowPlayingOpen,
+    nowPlayingTab: tab,
     shuffle,
     repeatMode,
     autoplay,
@@ -87,6 +88,7 @@ export function NowPlayingModal() {
     isBuffering,
     resolvedTrackId,
     setIsNowPlayingOpen,
+    setNowPlayingTab: setTab,
     togglePlay,
     playNext,
     playPrev,
@@ -100,7 +102,6 @@ export function NowPlayingModal() {
     toggleLike,
   } = usePlayer();
 
-  const [tab, setTab] = useState<PanelTab>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [userScrolled, setUserScrolled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
@@ -821,7 +822,7 @@ export function NowPlayingModal() {
           <div className="flex items-center justify-end gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setTab((cur) => (cur === 'lyrics' ? null : 'lyrics'))}
+              onClick={() => setTab(tab === 'lyrics' ? null : 'lyrics')}
               className={`relative p-2 rounded-full transition-colors cursor-pointer ${
                 tab === 'lyrics' ? 'text-white bg-white/15' : 'text-white/60 hover:text-white hover:bg-white/10'
               }`}
@@ -832,7 +833,7 @@ export function NowPlayingModal() {
             </button>
             <button
               type="button"
-              onClick={() => setTab((cur) => (cur === 'queue' ? null : 'queue'))}
+              onClick={() => setTab(tab === 'queue' ? null : 'queue')}
               className={`relative p-2 rounded-full transition-colors cursor-pointer ${
                 tab === 'queue' ? 'text-white bg-white/15' : 'text-white/60 hover:text-white hover:bg-white/10'
               }`}

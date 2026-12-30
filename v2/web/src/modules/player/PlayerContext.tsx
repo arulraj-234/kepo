@@ -43,6 +43,7 @@ interface PlayerContextValue {
   likedIds: Set<string>;
   isQueueOpen: boolean;
   isNowPlayingOpen: boolean;
+  nowPlayingTab: 'lyrics' | 'queue' | null;
   shuffle: boolean;
   repeatMode: RepeatMode;
   autoplay: boolean;
@@ -53,6 +54,7 @@ interface PlayerContextValue {
   audioQuality: string;
   playTrack: (track: Track, list?: Track[]) => void;
   addToQueue: (track: Track) => void;
+  addManyToQueue: (tracks: Track[]) => void;
   playNextInQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
   moveInQueue: (fromIndex: number, toIndex: number) => void;
@@ -60,6 +62,8 @@ interface PlayerContextValue {
   playFromQueue: (index: number) => void;
   toggleQueue: () => void;
   setIsNowPlayingOpen: (open: boolean) => void;
+  setNowPlayingTab: (tab: 'lyrics' | 'queue' | null) => void;
+  openLyricsView: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   toggleAutoplay: () => void;
@@ -84,6 +88,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
+  const [nowPlayingTab, setNowPlayingTab] = useState<'lyrics' | 'queue' | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(initialState.currentTrack?.duration_sec || 0);
@@ -569,6 +574,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     showToast(`Added "${track.title}" to queue`);
   }, [showToast]);
 
+  const addManyToQueue = useCallback((tracks: Track[]) => {
+    if (!tracks.length) return;
+    setQueue((prev) => [...prev, ...tracks]);
+    showToast(`Queued ${tracks.length} tracks`);
+  }, [showToast]);
+
   const playNextInQueue = useCallback(
     (track: Track) => {
       if (!currentTrack) {
@@ -629,6 +640,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const toggleQueue = useCallback(() => setIsQueueOpen((v) => !v), []);
+
+  const openLyricsView = useCallback(() => {
+    setNowPlayingTab('lyrics');
+    setIsNowPlayingOpen(true);
+  }, []);
 
   const toggleShuffle = useCallback(() => {
     setShuffle((prev) => {
@@ -875,6 +891,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       likedIds,
       isQueueOpen,
       isNowPlayingOpen,
+      nowPlayingTab,
       shuffle,
       repeatMode,
       autoplay,
@@ -885,6 +902,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audioQuality,
       playTrack,
       addToQueue,
+      addManyToQueue,
       playNextInQueue,
       removeFromQueue,
       moveInQueue,
@@ -892,6 +910,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playFromQueue,
       toggleQueue,
       setIsNowPlayingOpen,
+      setNowPlayingTab,
+      openLyricsView,
       toggleShuffle,
       cycleRepeat,
       toggleAutoplay,
@@ -913,6 +933,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       likedIds,
       isQueueOpen,
       isNowPlayingOpen,
+      nowPlayingTab,
       shuffle,
       repeatMode,
       autoplay,
@@ -923,12 +944,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audioQuality,
       playTrack,
       addToQueue,
+      addManyToQueue,
       playNextInQueue,
       removeFromQueue,
       moveInQueue,
       clearQueue,
       playFromQueue,
       toggleQueue,
+      openLyricsView,
       toggleShuffle,
       cycleRepeat,
       toggleAutoplay,

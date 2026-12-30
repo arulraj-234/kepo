@@ -5,6 +5,8 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
+  Mic2,
+  Moon,
   Pause,
   Play,
   Repeat,
@@ -36,6 +38,7 @@ export function BottomPlayer() {
     isQueueOpen,
     shuffle,
     repeatMode,
+    sleepMinutesLeft,
     playbackError,
     isBuffering,
     togglePlay,
@@ -47,6 +50,7 @@ export function BottomPlayer() {
     clearQueue,
     toggleQueue,
     setIsNowPlayingOpen,
+    openLyricsView,
     toggleShuffle,
     cycleRepeat,
     seek,
@@ -325,14 +329,32 @@ export function BottomPlayer() {
           </div>
         </div>
 
-        {/* Right: Queue + Volume + Expand */}
-        <div className="flex items-center justify-end gap-1 md:gap-2 w-auto md:w-1/3">
+        {/* Right: Lyrics + Queue + Volume + Expand */}
+        <div className="flex items-center justify-end gap-1 md:gap-1.5 w-auto md:w-1/3">
+          {sleepMinutesLeft && (
+            <button
+              type="button"
+              onClick={() => setIsNowPlayingOpen(true)}
+              className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 text-[10px] font-mono text-white/80 hover:bg-white/15 cursor-pointer"
+              title="Sleep timer active"
+            >
+              <Moon className="w-3 h-3" /> {sleepMinutesLeft}m
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openLyricsView}
+            className="hidden sm:inline-flex p-2 rounded-full text-brand-muted hover:text-white transition-colors cursor-pointer"
+            title="Lyrics"
+            aria-label="Open Lyrics"
+          >
+            <Mic2 className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={toggleQueue}
-            style={isQueueOpen ? { color: 'rgb(var(--kepo-accent))' } : undefined}
-            className={`p-2 rounded-full transition-colors ${
-              isQueueOpen ? 'bg-white/[0.1]' : 'text-brand-muted hover:text-white'
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              isQueueOpen ? 'bg-white/[0.12] text-white' : 'text-brand-muted hover:text-white'
             }`}
             aria-label="Toggle queue"
           >
