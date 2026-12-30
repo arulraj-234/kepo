@@ -421,10 +421,9 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           currentTrack ? 'md:mb-[84px]' : ''
         }`}
       >
-        {/* Desktop Sticky Top Utility Bar — Home pill + dead-center live search dropdown, balanced actions */}
-        <div className="hidden md:grid sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 grid-cols-[1fr_minmax(0,30rem)_1fr] items-center gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
-          <div />
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Desktop Sticky Top Utility Bar — Home pill + centered search bar, balanced actions (no wrapping) */}
+        <div className="hidden md:flex sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 items-center justify-between gap-3 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
+          <div className="flex items-center gap-2 flex-1 min-w-0 max-w-[32rem]">
             <NavLink
               to="/discover"
               title="Discover Home"
@@ -446,18 +445,18 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
               title="Command palette (Ctrl+K)"
-              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.06] text-[11px] font-medium text-brand-muted hover:text-white transition-colors cursor-pointer"
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.06] text-[11px] font-medium text-brand-muted hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Actions</span>
-              <kbd className="font-mono text-[9px] text-white/50">Ctrl K</kbd>
+              <kbd className="font-mono text-[9px] text-white/55">Ctrl K</kbd>
             </button>
             {loggedIn ? (
               <NavLink
                 to="/settings"
-                className="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.12] transition-colors"
+                className="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.12] transition-colors whitespace-nowrap shrink-0"
                 title="Account & Settings"
               >
-                <span className="w-6 h-6 rounded-full bg-white text-black text-[11px] font-black flex items-center justify-center">
+                <span className="w-6 h-6 rounded-full bg-white text-black text-[11px] font-black flex items-center justify-center shrink-0">
                   {(user?.first_name || user?.username || 'U').slice(0, 1).toUpperCase()}
                 </span>
                 <span className="text-xs font-semibold text-white max-w-[100px] truncate">
@@ -467,7 +466,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             ) : (
               <NavLink
                 to="/login"
-                className="px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 transition-colors"
+                className="px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 transition-colors whitespace-nowrap shrink-0"
               >
                 Sign In
               </NavLink>

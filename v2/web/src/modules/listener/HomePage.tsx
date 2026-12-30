@@ -253,10 +253,10 @@ export function HomePage() {
                 key={m.id || 'all'}
                 type="button"
                 onClick={() => setMood(m.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-[background-color,color] duration-100 cursor-pointer ${
                   active
                     ? 'bg-white text-black'
-                    : 'bg-white/[0.07] text-white/85 hover:bg-white/[0.13] hover:text-white'
+                    : 'bg-white/[0.08] text-white/90 hover:bg-white/[0.14] hover:text-white'
                 }`}
               >
                 {m.label}
@@ -266,17 +266,21 @@ export function HomePage() {
         </div>
       </header>
 
-      {/* Jump Back In (2x4 Quick-Pick Grid with hover-reactive ambient tint) */}
+      {/* Jump Back In (balanced 2x3 rectangle on lg/xl, 2x4 on 2xl; strict equal column widths) */}
       {quickPicks.length > 0 && !mood && (
         <section
           onMouseLeave={() => setHoverRgb(null)}
           className="relative grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5"
         >
-          {quickPicks.map((item) => (
-            <div key={item.key} onMouseEnter={() => handleTileHover(item.image, item.key)}>
+          {quickPicks.map((item, idx) => (
+            <div
+              key={item.key}
+              onMouseEnter={() => handleTileHover(item.image, item.key)}
+              className={`min-w-0 ${idx >= 6 ? 'hidden 2xl:block' : ''}`}
+            >
               <SpotlightCard
                 onClick={item.onClick}
-                className={`group flex items-center gap-3 pr-2.5 rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
+                className={`group w-full flex items-center gap-3 pr-2.5 rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
                   item.isActive
                     ? 'bg-white/[0.12] border-white/[0.18]'
                     : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.04]'
