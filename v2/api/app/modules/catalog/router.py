@@ -1,5 +1,7 @@
 import asyncio
+import datetime
 import json
+import random
 import re
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -155,25 +157,27 @@ async def _load_originals(limit: int = 12) -> list[Track]:
 
 INDIC_LANGS = {"hindi", "punjabi", "tamil", "telugu", "malayalam", "kannada", "bengali", "marathi", "gujarati", "bhojpuri"}
 
-# Pinned, verified JioSaavn editorial playlist IDs so search tokenization never replaces K-Pop/Rock/EDM with Hindi Pop!
+# Pair each genre with BOTH a Fresh/2026 editorial playlist AND a Classics/Popular playlist
+# so every mix balances new releases, current hits, and timeless legacy tracks (Spotify-style).
 GENRE_PLAYLIST_IDS: dict[str, list[str]] = {
-    "k-pop": ["410785269"],
-    "kpop": ["410785269"],
-    "pop": ["303128179", "84576195"],
+    "k-pop": ["107320028", "410785269"],         # Fresh K-Pop Hits (2026) + Best of K-Pop
+    "kpop": ["107320028", "410785269"],
+    "pop": ["48189087", "1081991857", "303128179"],  # English Viral Hits (2026) + English Hit Songs + Best of Pop
     "hip-hop": ["84576159", "114249253"],
     "hip hop": ["84576159", "114249253"],
     "rap": ["84576159", "156222193"],
     "r&b": ["90187686"],
     "rnb": ["90187686"],
-    "edm": ["85159322", "61632629"],
-    "rock": ["163362514", "425663963"],
+    "edm": ["89593838", "85159322"],             # Fresh Dance Hits (2026) + Best of EDM
+    "rock": ["103330400", "163362514"],          # Fresh Rock Hits (2026) + Classic Rock
     "metal": ["61553141"],
     "phonk": ["1199709032", "775398043"],
-    "jazz": ["31533921", "106711854"],
+    "jazz": ["106711854", "31533921"],           # Fresh Jazz Hits + Best of Jazz
     "blues": ["110209627", "143732144"],
     "lo-fi": ["1079336813"],
     "lofi": ["1079336813"],
-    "indie": ["107605145"],
+    "indie": ["107605145", "1219007021"],        # Best Of Indie - Hindi + New Indie - English
+    "bollywood": ["1302009764", "1297282877", "49"],  # Chartbusters 2026 + Trending India 2026 + Dumdaar Hits
 }
 
 GENRE_SEARCH_MAP: dict[str, tuple[str, str]] = {
@@ -341,8 +345,69 @@ async def _build_artist_mix(name: str, quality: str):
     return artist, tracks, albums
 
 
+def _mix_balanced_tracks(tracks: list[Track], seed_key: str, limit: int = 12) -> list[Track]:
+    """Blend Fresh (~40%), Recent (~35%), and Classic (~25%) tracks with daily deterministic rotation."""
+    deduped = _dedup_by_key(tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))
+    if len(deduped) <= limit:
+        return deduped
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cur_year = now.year
+    rng = random.Random(f"{now.strftime('%Y-%m-%d')}:{seed_key.lower()}")
+
+    fresh: list[Track] = []    # last ~2 years (e.g. 2025-2026)
+    recent: list[Track] = []   # 2-4 years old (e.g. 2022-2024)
+    classic: list[Track] = []  # legacy hits (older)
+
+    for t in deduped:
+        y = int(t.year) if str(t.year or "").isdigit() else 0
+        if y >= cur_year - 1:
+            fresh.append(t)
+        elif y >= cur_year - 4:
+            recent.append(t)
+        else:
+            classic.append(t)
+
+    # Sort each bucket by play_count, then rotate daily inside the top pool so mixes stay alive
+    def _pick(bucket: list[Track], want: int) -> list[Track]:
+        if not bucket or want <= 0:
+            return []
+        bucket.sort(key=lambda t: t.play_count or 0, reverse=True)
+        pool = bucket[: max(want * 3, 12)]
+        rng.shuffle(pool)
+        return pool[:want]
+
+    want_fresh = 5
+    want_recent = 4
+    want_classic = 3
+
+    picked_fresh = _pick(fresh, want_fresh)
+    picked_recent = _pick(recent, want_recent)
+    picked_classic = _pick(classic, want_classic)
+
+    # Interleave: Fresh, Recent, Fresh, Classic, Fresh, Recent, ...
+    out: list[Track] = []
+    buckets = [picked_fresh, picked_recent, picked_classic]
+    pattern = [0, 1, 0, 2, 0, 1, 0, 2, 0, 1, 1, 2]
+    for bi in pattern:
+        if len(out) >= limit:
+            break
+        if buckets[bi]:
+            out.append(buckets[bi].pop(0))
+
+    # Backfill if any bucket was sparse
+    used_ids = {t.id for t in out}
+    leftovers = [t for t in deduped if t.id not in used_ids]
+    leftovers.sort(key=lambda t: (int(t.year) if str(t.year or "").isdigit() else 0, t.play_count or 0), reverse=True)
+    for t in leftovers:
+        if len(out) >= limit:
+            break
+        out.append(t)
+    return out[:limit]
+
+
 async def _build_genre_mix(genre: str, quality: str):
-    """Build genre mix from pinned verified playlist IDs first so JioSaavn search tokenization never returns wrong-genre Hindi playlists."""
+    """Build genre mix from paired Fresh + Classic verified playlists using balanced 3-tier mixing."""
     g_key = genre.strip().lower()
     allow_lofi = "lofi" in g_key or "lo-fi" in g_key
 
@@ -366,15 +431,13 @@ async def _build_genre_mix(genre: str, quality: str):
                 t for t in raw_tracks
                 if t.audio_url and (allow_lofi or not _is_noisy_track(t, g_key))
             ]
-            clean_tracks = _dedup_by_key(clean_tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))
-            clean_tracks.sort(key=lambda t: t.play_count or 0, reverse=True)
-            return clean_tracks[:12], valid_pls[:4]
+            return _mix_balanced_tracks(clean_tracks, f"genre:{g_key}", limit=12), valid_pls[:4]
 
     # J-Pop has no curated JioSaavn editorial playlist — search directly for authentic tracks
     if g_key in ("j-pop", "jpop"):
-        tracks = await saavn_client.search_tracks("YOASOBI Kenshi Yonezu Ado", limit=16, quality=quality)
+        tracks = await saavn_client.search_tracks("YOASOBI Kenshi Yonezu Ado", limit=20, quality=quality)
         clean_tracks = [t for t in tracks if t.audio_url and not _is_noisy_track(t, "j-pop")]
-        return _dedup_by_key(clean_tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))[:12], []
+        return _mix_balanced_tracks(clean_tracks, "genre:jpop", limit=12), []
 
     _source, query = GENRE_SEARCH_MAP.get(g_key, ("jiosaavn", f"Best Of {genre}"))
     pls = await saavn_client.search_playlists(query, limit=6)
@@ -383,9 +446,7 @@ async def _build_genre_mix(genre: str, quality: str):
         t for t in raw_tracks
         if t.audio_url and (allow_lofi or not _is_noisy_track(t, query))
     ]
-    clean_tracks = _dedup_by_key(clean_tracks, lambda t: re.sub(r"[^a-z0-9]", "", t.title.lower()))
-    clean_tracks.sort(key=lambda t: t.play_count or 0, reverse=True)
-    return clean_tracks[:12], valid_pls[:4]
+    return _mix_balanced_tracks(clean_tracks, f"genre:{g_key}", limit=12), valid_pls[:4]
 
 
 async def _refresh_home_cache(uid: str | None, cache_key: str, mood: str | None = None) -> HomeFeed:
