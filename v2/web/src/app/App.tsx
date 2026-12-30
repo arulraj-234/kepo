@@ -1,8 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
   BarChart3,
-  ChevronLeft,
-  ChevronRight,
   Home,
   Library,
   LogIn,
@@ -20,6 +18,7 @@ import { LandingPage } from '../modules/landing/LandingPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider, usePlayer } from '../modules/player/PlayerContext';
 import { ToastProvider } from '../shared/ToastContext';
+import { TopSearchBar } from '../shared/components/TopSearchBar';
 import { apiRequest, clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import { prefetchPlaylist } from '../shared/prefetch';
 import type { PlaylistSummary, User } from '../shared/types';
@@ -57,9 +56,8 @@ function OfflineBanner() {
   );
 }
 
-/** Press "/" anywhere (outside inputs) to jump straight to Search. */
+/** Press "/" anywhere (outside inputs) to focus the centered live search bar (or /search input). */
 function GlobalSearchShortcut() {
-  const navigate = useNavigate();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -67,15 +65,17 @@ function GlobalSearchShortcut() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) {
         return;
       }
-      e.preventDefault();
-      navigate('/search');
-      window.setTimeout(() => {
-        document.querySelector<HTMLInputElement>('[data-kepo-search-input]')?.focus();
-      }, 120);
+      const target =
+        document.querySelector<HTMLInputElement>('[data-kepo-search-input]') ||
+        document.querySelector<HTMLInputElement>('[data-kepo-top-search]');
+      if (target) {
+        e.preventDefault();
+        target.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [navigate]);
+  }, []);
   return null;
 }
 
@@ -152,7 +152,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const qc = useQueryClient();
   const { currentTrack } = usePlayer();
-  const [quickSearch, setQuickSearch] = useState('');
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('kepo_sidebar_collapsed') === '1';
@@ -176,10 +175,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
       return next;
     });
   };
-
-  useEffect(() => {
-    if (!onSearchRoute) setQuickSearch('');
-  }, [onSearchRoute, location.pathname]);
 
   const sidebarPlaylistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
@@ -323,51 +318,11 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           currentTrack ? 'md:mb-[84px]' : ''
         }`}
       >
-        {/* Desktop Sticky Top Utility Bar */}
-        <div className="hidden md:flex sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 items-center justify-between gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
-          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-lg">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              aria-label="Go back"
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/80 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(1)}
-              aria-label="Go forward"
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/80 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            {!onSearchRoute && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const q = quickSearch.trim();
-                  navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
-                }}
-                className="relative flex-1 ml-2"
-              >
-                <Search className="w-3.5 h-3.5 text-brand-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={quickSearch}
-                  onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder="What do you want to listen to?"
-                  className="w-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border border-white/[0.06] focus:border-white/25 rounded-full py-2 pl-9 pr-9 text-xs text-white placeholder:text-brand-muted outline-none transition-colors"
-                />
-                <kbd className="pointer-events-none hidden lg:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[9px] text-white/50 absolute right-2.5 top-1/2 -translate-y-1/2">
-                  /
-                </kbd>
-              </form>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+        {/* Desktop Sticky Top Utility Bar — dead-center live search dropdown, balanced profile pill */}
+        <div className="hidden md:grid sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 grid-cols-[1fr_minmax(0,28rem)_1fr] items-center gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
+          <div />
+          <div>{!onSearchRoute && <TopSearchBar />}</div>
+          <div className="flex items-center justify-end gap-2 shrink-0">
             {loggedIn ? (
               <NavLink
                 to="/settings"
