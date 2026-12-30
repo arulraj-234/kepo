@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
 import { NumberTicker } from '../../shared/components/Effects';
@@ -25,11 +26,12 @@ interface StatsResponse {
 export function StatsPage() {
   const navigate = useNavigate();
   const { currentTrack, isPlaying, likedIds, playTrack, toggleLike } = usePlayer();
+  const [range, setRange] = useState<'7d' | '30d' | 'all'>('all');
   const loggedIn = Boolean(getToken());
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['playback', 'stats'],
-    queryFn: () => apiRequest<StatsResponse>('/v2/playback/stats'),
+    queryKey: ['playback', 'stats', range],
+    queryFn: () => apiRequest<StatsResponse>(`/v2/playback/stats?range=${range}`),
     enabled: loggedIn,
   });
 
@@ -56,12 +58,26 @@ export function StatsPage() {
 
   return (
     <div className="space-y-8 pb-8 relative">
-      <div className="flex items-center justify-between animate-blur-fade">
+      <div className="flex flex-wrap items-end justify-between gap-3 animate-blur-fade">
         <div>
           <button onClick={() => navigate(-1)} className="inline-flex items-center gap-1.5 text-xs text-brand-muted hover:text-white mb-2">
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <h1 className="text-2xl md:text-3xl font-black tracking-tight">Your Listening Stats</h1>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {([['7d', '7 Days'], ['30d', '30 Days'], ['all', 'All Time']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setRange(id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                range === id ? 'bg-white text-black' : 'bg-white/[0.06] text-brand-muted hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
@@ -771,6 +772,79 @@ async def get_track_suggestions(track_id: str, limit: int = Query(default=15, ge
     return {"tracks": tracks}
 
 
+_LRC_LINE_RE = re.compile(r"^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$")
+
+
+def _parse_lrc(raw_lrc: str) -> list[dict[str, float | str]]:
+    out: list[dict[str, float | str]] = []
+    for line in (raw_lrc or "").splitlines():
+        m = _LRC_LINE_RE.match(line.strip())
+        if not m:
+            continue
+        mins = int(m.group(1))
+        secs = int(m.group(2))
+        frac_str = m.group(3) or "0"
+        frac = int(frac_str) / (10 ** len(frac_str))
+        text = m.group(4).strip()
+        out.append({"time": round(mins * 60 + secs + frac, 2), "text": text})
+    out.sort(key=lambda x: float(x["time"]))
+    return out
+
+
+async def _fetch_lrclib_lyrics(title: str, artist: str, duration: int = 0) -> dict:
+    clean_title = re.sub(r"\(.*?\)|\[.*?\]", "", title or "").strip()
+    primary_artist = (artist or "").split(",")[0].strip()
+    if not clean_title or not primary_artist:
+        return {"synced": [], "plain": ""}
+    cache_key = f"lrclib:{clean_title.lower()}|{primary_artist.lower()}|{duration}"
+    cached = catalog_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    params: dict[str, str | int] = {"track_name": clean_title, "artist_name": primary_artist}
+    if duration > 0:
+        params["duration"] = duration
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get(
+                "https://lrclib.net/api/get",
+                params=params,
+                headers={"User-Agent": "KepoMusic/2.0 (https://kepo-kappa.vercel.app)"},
+            )
+            if resp.status_code != 200:
+                catalog_cache.set(cache_key, {"synced": [], "plain": ""}, ttl_seconds=3600)
+                return {"synced": [], "plain": ""}
+            data = resp.json()
+            synced = _parse_lrc(str(data.get("syncedLyrics") or ""))
+            plain = str(data.get("plainLyrics") or "").strip()
+            result = {"synced": synced, "plain": plain}
+            catalog_cache.set(cache_key, result, ttl_seconds=86400)
+            return result
+    except Exception:
+        return {"synced": [], "plain": ""}
+
+
 @router.get("/tracks/{track_id}/lyrics")
-async def get_track_lyrics(track_id: str):
-    return await saavn_client.get_lyrics(track_id)
+async def get_track_lyrics(
+    track_id: str,
+    title: str = Query(default="", max_length=200),
+    artist: str = Query(default="", max_length=200),
+    duration: int = Query(default=0, ge=0, le=3600),
+):
+    js_task = saavn_client.get_lyrics(track_id) if track_id and not is_deezer_id(track_id) else asyncio.sleep(0, result={"lyrics": "", "lines": [], "has_lyrics": False})
+    lrc_task = _fetch_lrclib_lyrics(title, artist, duration) if (title and artist) else asyncio.sleep(0, result={"synced": [], "plain": ""})
+    js_data, lrc_data = await asyncio.gather(js_task, lrc_task)
+
+    synced = lrc_data.get("synced") or []
+    plain = (js_data.get("lyrics") if isinstance(js_data, dict) else "") or lrc_data.get("plain") or ""
+    lines = (
+        js_data.get("lines")
+        if (isinstance(js_data, dict) and js_data.get("lyrics"))
+        else [ln.strip() for ln in plain.splitlines()]
+    )
+    return {
+        "lyrics": plain,
+        "lines": lines,
+        "synced": synced,
+        "has_synced": len(synced) > 0,
+        "has_lyrics": bool(plain) or len(synced) > 0,
+    }

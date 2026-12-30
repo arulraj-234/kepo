@@ -19,7 +19,7 @@ import {
   SkipForward,
   Volume2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
 import { useToast } from '../../shared/ToastContext';
@@ -78,16 +78,44 @@ export function NowPlayingModal() {
       ? currentTrack.id
       : resolvedTrackId && !resolvedTrackId.startsWith('dz_')
         ? resolvedTrackId
-        : '';
+        : currentTrack?.id || '';
 
   const lyricsQuery = useQuery({
-    queryKey: ['lyrics', lyricsId],
-    queryFn: () =>
-      apiRequest<{ lyrics: string; lines: string[]; has_lyrics: boolean }>(
-        `/v2/catalog/tracks/${encodeURIComponent(lyricsId)}/lyrics`,
-      ),
+    queryKey: ['lyrics', lyricsId, currentTrack?.title, currentTrack?.artist_name],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (currentTrack?.title) params.set('title', currentTrack.title);
+      if (currentTrack?.artist_name) params.set('artist', currentTrack.artist_name);
+      if (currentTrack?.duration_sec) params.set('duration', String(Math.round(currentTrack.duration_sec)));
+      const qs = params.toString();
+      return apiRequest<{
+        lyrics: string;
+        lines: string[];
+        synced?: { time: number; text: string }[];
+        has_synced?: boolean;
+        has_lyrics: boolean;
+      }>(`/v2/catalog/tracks/${encodeURIComponent(lyricsId)}/lyrics${qs ? `?${qs}` : ''}`);
+    },
     enabled: Boolean(isNowPlayingOpen && lyricsId),
   });
+
+  const syncedLines = lyricsQuery.data?.synced ?? [];
+  const activeLyricIdx = useMemo(() => {
+    if (!syncedLines.length) return -1;
+    let idx = -1;
+    for (let i = 0; i < syncedLines.length; i++) {
+      if (syncedLines[i].time <= currentTime + 0.15) idx = i;
+      else break;
+    }
+    return idx;
+  }, [syncedLines, currentTime]);
+
+  const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (tab === 'lyrics' && isNowPlayingOpen && activeLyricIdx >= 0) {
+      activeLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [activeLyricIdx, tab, isNowPlayingOpen]);
 
   const playlistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
@@ -494,6 +522,30 @@ export function NowPlayingModal() {
             {tab === 'lyrics' ? (
               lyricsQuery.isLoading ? (
                 <p className="text-sm text-brand-muted">Loading lyrics...</p>
+              ) : syncedLines.length > 0 ? (
+                <div className="space-y-3 py-6">
+                  {syncedLines.map((line, i) => {
+                    const isActive = i === activeLyricIdx;
+                    const isPast = activeLyricIdx >= 0 && i < activeLyricIdx;
+                    return (
+                      <button
+                        key={`${line.time}-${i}`}
+                        ref={isActive ? activeLineRef : null}
+                        type="button"
+                        onClick={() => seek(line.time)}
+                        className={`block w-full text-left text-base md:text-xl leading-snug transition-all duration-200 cursor-pointer ${
+                          isActive
+                            ? 'text-white font-bold scale-[1.01] origin-left'
+                            : isPast
+                              ? 'text-white/40 font-medium hover:text-white/80'
+                              : 'text-white/60 font-medium hover:text-white'
+                        }`}
+                      >
+                        {line.text || '♪'}
+                      </button>
+                    );
+                  })}
+                </div>
               ) : lyricsQuery.data?.has_lyrics ? (
                 <div className="space-y-2.5 text-base md:text-lg font-medium leading-relaxed text-white/90 animate-blur-fade">
                   {lyricsQuery.data.lines.map((line, i) => (

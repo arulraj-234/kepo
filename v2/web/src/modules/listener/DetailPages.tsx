@@ -210,6 +210,7 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
   const [renameTitle, setRenameTitle] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [trackFilter, setTrackFilter] = useState('');
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['playlist', isLocal ? 'local' : 'catalog', id],
     queryFn: () => apiRequest<PlaylistDetail>(endpoint),
@@ -444,20 +445,37 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
       )}
 
       {data.tracks.length ? (
-        <div className="space-y-1">
-          {data.tracks.map((track, idx) => (
-            <TrackRow
-              key={`${track.source}:${track.id}`}
-              track={track}
-              index={idx}
-              isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
-              isPlaying={isPlaying}
-              isLiked={likedIds.has(`${track.source}:${track.id}`)}
-              onPlay={() => playTrack(track, data.tracks)}
-              onToggleLike={() => toggleLike(track)}
-              onRemove={isLocal && data.is_user_owned ? () => removeTrackMutation.mutate(track) : undefined}
+        <div className="space-y-2">
+          {data.tracks.length > 6 && (
+            <input
+              type="search"
+              value={trackFilter}
+              onChange={(e) => setTrackFilter(e.target.value)}
+              placeholder="Filter tracks in playlist..."
+              className="w-full sm:w-64 bg-white/[0.05] border border-white/[0.09] rounded-full px-3.5 py-1.5 text-xs text-white outline-none focus:border-white/25"
             />
-          ))}
+          )}
+          <div className="space-y-1">
+            {data.tracks
+              .filter((t) => {
+                const q = trackFilter.trim().toLowerCase();
+                if (!q) return true;
+                return t.title.toLowerCase().includes(q) || t.artist_name.toLowerCase().includes(q);
+              })
+              .map((track, idx) => (
+              <TrackRow
+                key={`${track.source}:${track.id}`}
+                track={track}
+                index={idx}
+                isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
+                isPlaying={isPlaying}
+                isLiked={likedIds.has(`${track.source}:${track.id}`)}
+                onPlay={() => playTrack(track, data.tracks)}
+                onToggleLike={() => toggleLike(track)}
+                onRemove={isLocal && data.is_user_owned ? () => removeTrackMutation.mutate(track) : undefined}
+              />
+            ))}
+          </div>
         </div>
       ) : (
         <EmptyState

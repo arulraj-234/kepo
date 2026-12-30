@@ -17,6 +17,7 @@ export function LibraryPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [actionError, setActionError] = useState('');
+  const [likesFilter, setLikesFilter] = useState('');
 
   const likesQuery = useQuery({
     queryKey: ['library', 'likes'],
@@ -206,12 +207,29 @@ export function LibraryPage() {
 
       {/* Liked Tracks */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">Liked Tracks</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">Liked Tracks</h2>
+          {(likesQuery.data?.tracks.length ?? 0) > 4 && (
+            <input
+              type="search"
+              value={likesFilter}
+              onChange={(e) => setLikesFilter(e.target.value)}
+              placeholder="Filter liked tracks..."
+              className="w-full sm:w-56 bg-white/[0.05] border border-white/[0.09] rounded-full px-3.5 py-1.5 text-xs text-white outline-none focus:border-white/25"
+            />
+          )}
+        </div>
         {likesQuery.isError ? (
           <ErrorState onRetry={() => likesQuery.refetch()} />
         ) : likesQuery.data?.tracks.length ? (
           <div className="space-y-1">
-            {likesQuery.data.tracks.map((track, idx) => (
+            {likesQuery.data.tracks
+              .filter((t) => {
+                const q = likesFilter.trim().toLowerCase();
+                if (!q) return true;
+                return t.title.toLowerCase().includes(q) || t.artist_name.toLowerCase().includes(q);
+              })
+              .map((track, idx) => (
               <TrackRow
                 key={`${track.source}:${track.id}`}
                 track={track}

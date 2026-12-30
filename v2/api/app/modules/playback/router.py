@@ -1,6 +1,6 @@
 import json
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.core.db import get_pool
 from app.core.security import get_current_user
@@ -124,18 +124,28 @@ async def get_recent_tracks(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/stats")
-async def get_listener_stats(current_user: dict = Depends(get_current_user)):
+async def get_listener_stats(
+    range: str = Query(default="all", pattern=r"^(7d|30d|all)$"),
+    current_user: dict = Depends(get_current_user),
+):
     pool = get_pool()
     if not pool:
         raise HTTPException(status_code=503, detail="Database not configured")
     uid = current_user["sub"]
+    time_clause = (
+        "AND streamed_at >= now() - interval '7 days'"
+        if range == "7d"
+        else "AND streamed_at >= now() - interval '30 days'"
+        if range == "30d"
+        else ""
+    )
     async with pool.acquire() as conn:
         summary = await conn.fetchrow(
-            """
+            f"""
             SELECT
-                (SELECT COUNT(*)::int FROM streams WHERE user_id = $1::uuid) AS total_streams,
-                (SELECT COALESCE(SUM(CASE WHEN listen_seconds > 0 THEN listen_seconds ELSE duration_seconds END), 0)::bigint FROM streams WHERE user_id = $1::uuid) AS total_seconds,
-                (SELECT COUNT(DISTINCT (source || ':' || external_id))::int FROM streams WHERE user_id = $1::uuid) AS unique_tracks,
+                (SELECT COUNT(*)::int FROM streams WHERE user_id = $1::uuid {time_clause}) AS total_streams,
+                (SELECT COALESCE(SUM(CASE WHEN listen_seconds > 0 THEN listen_seconds ELSE duration_seconds END), 0)::bigint FROM streams WHERE user_id = $1::uuid {time_clause}) AS total_seconds,
+                (SELECT COUNT(DISTINCT (source || ':' || external_id))::int FROM streams WHERE user_id = $1::uuid {time_clause}) AS unique_tracks,
                 (SELECT COUNT(*)::int FROM liked_tracks WHERE user_id = $1::uuid) AS liked_count,
                 (SELECT COUNT(*)::int FROM followed_artists WHERE user_id = $1::uuid) AS following_count,
                 (SELECT COUNT(*)::int FROM playlists WHERE user_id = $1::uuid) AS playlists_count
@@ -143,7 +153,7 @@ async def get_listener_stats(current_user: dict = Depends(get_current_user)):
             uid,
         )
         top_tracks_rows = await conn.fetch(
-            """
+            f"""
             SELECT source, external_id,
                    MAX(title) AS title,
                    MAX(artist_names) AS artist_names,
@@ -151,7 +161,7 @@ async def get_listener_stats(current_user: dict = Depends(get_current_user)):
                    (ARRAY_AGG(snapshot ORDER BY streamed_at DESC))[1] AS snapshot,
                    COUNT(*)::int AS play_count
             FROM streams
-            WHERE user_id = $1::uuid
+            WHERE user_id = $1::uuid {time_clause}
             GROUP BY source, external_id
             ORDER BY play_count DESC
             LIMIT 5
@@ -159,10 +169,10 @@ async def get_listener_stats(current_user: dict = Depends(get_current_user)):
             uid,
         )
         top_artists_rows = await conn.fetch(
-            """
+            f"""
             SELECT artist_names AS name, COUNT(*)::int AS play_count
             FROM streams
-            WHERE user_id = $1::uuid AND artist_names != ''
+            WHERE user_id = $1::uuid AND artist_names != '' {time_clause}
             GROUP BY artist_names
             ORDER BY play_count DESC
             LIMIT 5
@@ -170,10 +180,10 @@ async def get_listener_stats(current_user: dict = Depends(get_current_user)):
             uid,
         )
         top_langs_rows = await conn.fetch(
-            """
+            f"""
             SELECT LOWER(language) AS language, COUNT(*)::int AS play_count
             FROM streams
-            WHERE user_id = $1::uuid AND language != ''
+            WHERE user_id = $1::uuid AND language != '' {time_clause}
             GROUP BY LOWER(language)
             ORDER BY play_count DESC
             LIMIT 5
