@@ -176,9 +176,17 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen ambient-bg relative flex items-center justify-center p-4">
-      <div className="dot-grid-bg pointer-events-none fixed inset-0" />
-      <div className="relative z-10 w-full max-w-sm rounded-3xl bg-brand-surface/90 border border-white/[0.08] p-7 space-y-5 animate-blur-fade">
+    <div className="min-h-[100dvh] bg-[#060608] text-[#f4f4f5] relative flex items-center justify-center p-4">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px)',
+          backgroundSize: '64px 64px',
+        }}
+      />
+      <div className="relative z-10 w-full max-w-sm rounded-3xl bg-[#111114]/98 border border-white/[0.12] p-7 space-y-5 shadow-2xl">
         <div>
           <img src="/kepo-logo-light.png" alt="Kepo" className="h-10 w-auto object-contain select-none mb-2" />
           <h1 className="text-xl font-bold tracking-tight">Create account</h1>

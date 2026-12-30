@@ -1,7 +1,7 @@
-import { ArrowRight, Eye, EyeOff, Mic2, Radio, Search, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Mic2, Pause, Play, Radio, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiRequest, setAuthSession } from '../../shared/api';
+import { apiRequest, getStoredUser, getToken, setAuthSession } from '../../shared/api';
 import { isDirectGoogleConfigured, isEmbeddedAndroidWebView, startDirectGoogleOAuth } from '../../shared/googleAuth';
 import { isOAuthConfigured, signInWithOAuth } from '../../shared/supabase';
 import type { User } from '../../shared/types';
@@ -21,34 +21,71 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
   const navigate = useNavigate();
   const [loginOpen, setLoginOpen] = useState(defaultLoginOpen);
   const [vinylHovered, setVinylHovered] = useState(false);
+  const [vinylSpinning, setVinylSpinning] = useState(true);
   const vinylRef = useRef<HTMLDivElement | null>(null);
-  const vinylAnimRef = useRef<Animation | null>(null);
-
-  // Smooth Web Animations API spin so hover speeds up/slows down with ZERO angle snap!
-  useEffect(() => {
-    const el = vinylRef.current;
-    if (!el || typeof el.animate !== 'function') return;
-    const anim = el.animate(
-      [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
-      { duration: 28000, iterations: Infinity, easing: 'linear' },
-    );
-    vinylAnimRef.current = anim;
-    return () => {
-      anim.cancel();
-      vinylAnimRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const anim = vinylAnimRef.current;
-    if (!anim) return;
-    anim.playbackRate = vinylHovered ? 2.6 : 1;
-  }, [vinylHovered]);
+  const angleRef = useRef(0);
+  const speedRef = useRef(1);
+  const targetSpeedRef = useRef(1);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // If already logged in on /login, redirect straight into the app
+  useEffect(() => {
+    if (!defaultLoginOpen || !getToken()) return;
+    const u = getStoredUser<User>();
+    navigate(u?.role === 'admin' ? '/admin' : '/discover', { replace: true });
+  }, [defaultLoginOpen, navigate]);
+
+  // Smooth inertial turntable rotation (requestAnimationFrame) — zero jump/snap, respects reduced motion!
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    let raf = 0;
+    let last = performance.now();
+    const baseDegPerSec = 360 / 28; // ~28s per full revolution
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      // Ease current speed smoothly toward target speed (real turntable inertia)
+      speedRef.current += (targetSpeedRef.current - speedRef.current) * Math.min(1, dt * 4.5);
+      if (Math.abs(speedRef.current) > 0.002) {
+        angleRef.current = (angleRef.current + baseDegPerSec * speedRef.current * dt) % 360;
+        if (vinylRef.current) {
+          vinylRef.current.style.transform = `rotate(${angleRef.current.toFixed(2)}deg)`;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    targetSpeedRef.current = !vinylSpinning ? 0 : vinylHovered ? 2.4 : 1;
+  }, [vinylHovered, vinylSpinning]);
+
+  const openLogin = () => {
+    setError('');
+    setShowPw(false);
+    setLoginOpen(true);
+  };
+
+  const closeLogin = () => {
+    setLoginOpen(false);
+    setError('');
+    setShowPw(false);
+    setPassword('');
+    if (defaultLoginOpen) {
+      navigate('/', { replace: true });
+    }
+  };
 
   const handleGoogle = async () => {
     setError('');
@@ -75,11 +112,11 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
   useEffect(() => {
     if (!loginOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLoginOpen(false);
+      if (e.key === 'Escape') closeLogin();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [loginOpen]);
+  }, [loginOpen, defaultLoginOpen]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,18 +170,9 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
         </Link>
 
         <nav className="flex items-center gap-2 sm:gap-3" aria-label="Primary">
-          <Link
-            to="/search"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors"
-          >
-            <Search className="w-3.5 h-3.5" /> Search
-          </Link>
           <button
             type="button"
-            onClick={() => {
-              setError('');
-              setLoginOpen(true);
-            }}
+            onClick={openLogin}
             className="px-4 py-2 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-semibold text-white transition-colors cursor-pointer"
           >
             Sign In
@@ -182,16 +210,12 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
             >
               Start Listening <ArrowRight className="w-4 h-4" />
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setLoginOpen(true);
-              }}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white transition-colors cursor-pointer"
+            <Link
+              to="/search"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white transition-colors"
             >
-              Sign In
-            </button>
+              Browse Catalog
+            </Link>
           </div>
 
           <div className="pt-2 flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs text-white/60">
@@ -207,12 +231,16 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
           </div>
         </div>
 
-        {/* Right: Clean Spinning Vinyl Showcase (center label stays UPRIGHT & readable!) */}
+        {/* Right: Clean Spinning Vinyl Showcase (click to pause/resume, hover accelerates smoothly with inertia!) */}
         <div className="w-full flex items-center justify-center select-none">
-          <div
+          <button
+            type="button"
+            onClick={() => setVinylSpinning((v) => !v)}
             onMouseEnter={() => setVinylHovered(true)}
             onMouseLeave={() => setVinylHovered(false)}
-            className="relative w-[250px] sm:w-[330px] lg:w-[420px] xl:w-[460px] aspect-square flex items-center justify-center"
+            aria-label={vinylSpinning ? 'Pause vinyl spin' : 'Resume vinyl spin'}
+            title={vinylSpinning ? 'Click to pause' : 'Click to spin'}
+            className="group relative w-[230px] sm:w-[320px] lg:w-[410px] xl:w-[450px] max-h-[58vh] aspect-square flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-full"
           >
             {/* Ambient soft halo */}
             <div
@@ -258,8 +286,15 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
               <span className="absolute bottom-3.5 sm:bottom-4 font-mono text-[7px] sm:text-[8px] tracking-[0.28em] text-white/65 uppercase">
                 KEPO
               </span>
+              <span className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                {vinylSpinning ? (
+                  <Pause className="w-6 h-6 text-white fill-current" />
+                ) : (
+                  <Play className="w-6 h-6 text-white fill-current ml-0.5" />
+                )}
+              </span>
             </div>
-          </div>
+          </button>
         </div>
       </main>
 
@@ -268,19 +303,10 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
         style={{ paddingBottom: 'calc(var(--safe-bottom) + 1.25rem)' }}
         className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-white/45"
       >
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-end gap-[2.5px] h-3" aria-hidden="true">
-            <span className="w-[2px] h-1.5 bg-white/60 eq-bar" />
-            <span className="w-[2px] h-3 bg-white eq-bar" style={{ animationDelay: '0.15s' }} />
-            <span className="w-[2px] h-2 bg-white/70 eq-bar" style={{ animationDelay: '0.3s' }} />
-          </div>
-          <span className="font-mono uppercase tracking-[0.16em]">Stream instant · No noise</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <Link to="/discover" className="hover:text-white transition-colors">Discover</Link>
-          <Link to="/search" className="hover:text-white transition-colors">Search</Link>
-          <Link to="/register" className="hover:text-white transition-colors">Create Account</Link>
-        </div>
+        <span className="font-mono uppercase tracking-[0.16em]">Kepo Music · Fast &amp; Ad-Free</span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
+          {vinylSpinning ? '33 RPM' : 'PAUSED'}
+        </span>
       </footer>
 
       {/* Clean Centered Monochrome Glass Login Modal */}
@@ -290,7 +316,7 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
           aria-modal="true"
           aria-labelledby="kepo-login-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setLoginOpen(false);
+            if (e.target === e.currentTarget) closeLogin();
           }}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
         >
@@ -302,7 +328,7 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
               </div>
               <button
                 type="button"
-                onClick={() => setLoginOpen(false)}
+                onClick={closeLogin}
                 className="p-1.5 rounded-full text-brand-muted hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 aria-label="Close sign in dialog"
               >
@@ -342,6 +368,7 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
                   type="text"
                   required
                   autoFocus
+                  autoComplete="username"
                   placeholder="Email or username"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
@@ -355,6 +382,7 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
                   id="kepo-login-pw"
                   type={showPw ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
