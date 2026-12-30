@@ -28,7 +28,7 @@ import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
 
-type PanelTab = 'lyrics' | 'queue';
+type PanelTab = 'lyrics' | 'queue' | null;
 
 function SlimSlider({
   value,
@@ -86,7 +86,6 @@ export function NowPlayingModal() {
     sleepMinutesLeft,
     isBuffering,
     resolvedTrackId,
-    audioQuality,
     setIsNowPlayingOpen,
     togglePlay,
     playNext,
@@ -101,7 +100,7 @@ export function NowPlayingModal() {
     toggleLike,
   } = usePlayer();
 
-  const [tab, setTab] = useState<PanelTab>('lyrics');
+  const [tab, setTab] = useState<PanelTab>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [userScrolled, setUserScrolled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
@@ -142,7 +141,7 @@ export function NowPlayingModal() {
         has_lyrics: boolean;
       }>(`/v2/catalog/tracks/${encodeURIComponent(lyricsId)}/lyrics${qs ? `?${qs}` : ''}`);
     },
-    enabled: Boolean(isNowPlayingOpen && lyricsId),
+    enabled: Boolean(isNowPlayingOpen && tab === 'lyrics' && lyricsId),
   });
 
   const syncedLines = lyricsQuery.data?.synced ?? [];
@@ -412,10 +411,18 @@ export function NowPlayingModal() {
         </div>
       </header>
 
-      {/* Main Cinema Stage (no outer scrollbar — lyrics/queue scroll smoothly inside their own canvas) */}
-      <div className="relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto px-5 md:px-10 flex flex-col lg:grid lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-14 xl:gap-20 items-center overflow-y-auto lg:overflow-hidden no-scrollbar">
-        {/* Left: Crisp Unadorned Artwork + Track Identity */}
-        <div className="w-full max-w-[340px] sm:max-w-[380px] lg:max-w-[400px] mx-auto flex flex-col shrink-0 py-3 lg:py-0">
+      {/* Main Cinema Stage — centered hero art by default; smoothly splits when Lyrics or Up Next is toggled on */}
+      <div
+        className={`relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto px-5 md:px-10 flex flex-col items-center justify-center overflow-y-auto lg:overflow-hidden no-scrollbar ${
+          tab ? 'lg:grid lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-14 xl:gap-20' : ''
+        }`}
+      >
+        {/* Left / Center: Crisp Unadorned Artwork + Track Identity */}
+        <div
+          className={`w-full mx-auto flex flex-col shrink-0 py-3 lg:py-0 transition-all duration-300 ${
+            tab ? 'max-w-[320px] sm:max-w-[360px] lg:max-w-[400px]' : 'max-w-[340px] sm:max-w-[420px] lg:max-w-[460px]'
+          }`}
+        >
           <div
             onTouchStart={(e) => {
               touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -536,75 +543,76 @@ export function NowPlayingModal() {
           </div>
         </div>
 
-        {/* Right: Open Floating Lyrics / Up Next Canvas (ZERO boxy border, Spotify-scale typography!) */}
-        <div className="w-full min-h-[260px] lg:min-h-0 lg:h-[calc(100%-1rem)] flex flex-col overflow-hidden mt-4 lg:mt-0 pb-6 lg:pb-0">
-          {/* Sleek Glass Switcher */}
-          <div className="shrink-0 flex items-center gap-6 pb-3 border-b border-white/10">
-            <button
-              type="button"
-              onClick={() => setTab('lyrics')}
-              className={`relative pb-1 inline-flex items-center gap-2 text-sm font-bold tracking-tight transition-colors cursor-pointer ${
-                tab === 'lyrics' ? 'text-white' : 'text-white/50 hover:text-white/80'
-              }`}
-            >
-              <Mic2 className="w-4 h-4" />
-              Lyrics
-              {syncedLines.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-white/12 font-mono text-[9px] uppercase tracking-wider text-white/85">
-                  Synced
-                </span>
-              )}
-              {tab === 'lyrics' && (
-                <span className="absolute -bottom-[13px] inset-x-0 h-[2px] rounded-full bg-white" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('queue')}
-              className={`relative pb-1 inline-flex items-center gap-2 text-sm font-bold tracking-tight transition-colors cursor-pointer ${
-                tab === 'queue' ? 'text-white' : 'text-white/50 hover:text-white/80'
-              }`}
-            >
-              <ListMusic className="w-4 h-4" />
-              Up Next
-              <span className="font-mono text-xs text-white/55">{queue.length}</span>
-              {tab === 'queue' && (
-                <span className="absolute -bottom-[13px] inset-x-0 h-[2px] rounded-full bg-white" />
-              )}
-            </button>
-
-            {tab === 'lyrics' && (syncedLines.length > 0 || lyricsQuery.data?.has_lyrics) && (
+        {/* Right: Optional Floating Lyrics / Up Next Canvas (only shown when toggled on!) */}
+        {tab && (
+          <div className="w-full min-h-[260px] lg:min-h-0 lg:h-[calc(100%-1rem)] flex flex-col overflow-hidden mt-4 lg:mt-0 pb-6 lg:pb-0 animate-blur-fade">
+            {/* Sleek Glass Switcher */}
+            <div className="shrink-0 flex items-center gap-6 pb-3 border-b border-white/10">
               <button
                 type="button"
-                onClick={() => {
-                  if (userScrolled) {
-                    setUserScrolled(false);
-                    setAutoScroll(true);
-                  } else {
-                    setAutoScroll((v) => !v);
-                  }
-                }}
-                className={`ml-auto px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
-                  userScrolled
-                    ? 'bg-white text-black'
-                    : autoScroll
-                      ? 'bg-white/14 text-white/90 hover:bg-white/20'
-                      : 'text-white/45 hover:text-white/80 hover:bg-white/10'
+                onClick={() => setTab('lyrics')}
+                className={`relative pb-1 inline-flex items-center gap-2 text-sm font-bold tracking-tight transition-colors cursor-pointer ${
+                  tab === 'lyrics' ? 'text-white' : 'text-white/50 hover:text-white/80'
                 }`}
-                title="Toggle automatic lyrics scrolling"
               >
-                {userScrolled ? 'Resume Sync' : autoScroll ? 'Auto-Scroll On' : 'Auto-Scroll Off'}
+                <Mic2 className="w-4 h-4" />
+                Lyrics
+                {syncedLines.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/12 font-mono text-[9px] uppercase tracking-wider text-white/85">
+                    Synced
+                  </span>
+                )}
+                {tab === 'lyrics' && (
+                  <span className="absolute -bottom-[13px] inset-x-0 h-[2px] rounded-full bg-white" />
+                )}
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => setTab('queue')}
+                className={`relative pb-1 inline-flex items-center gap-2 text-sm font-bold tracking-tight transition-colors cursor-pointer ${
+                  tab === 'queue' ? 'text-white' : 'text-white/50 hover:text-white/80'
+                }`}
+              >
+                <ListMusic className="w-4 h-4" />
+                Up Next
+                <span className="font-mono text-xs text-white/55">{queue.length}</span>
+                {tab === 'queue' && (
+                  <span className="absolute -bottom-[13px] inset-x-0 h-[2px] rounded-full bg-white" />
+                )}
+              </button>
 
-          {/* Faded Edge Scroll Canvas */}
-          <div
-            ref={lyricsScrollRef}
-            onWheel={handleUserScroll}
-            onTouchMove={handleUserScroll}
-            className="flex-1 min-h-0 overflow-y-auto sleek-scroll lyrics-fade-mask pr-3 py-8"
-          >
+              {tab === 'lyrics' && (syncedLines.length > 0 || lyricsQuery.data?.has_lyrics) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (userScrolled) {
+                      setUserScrolled(false);
+                      setAutoScroll(true);
+                    } else {
+                      setAutoScroll((v) => !v);
+                    }
+                  }}
+                  className={`ml-auto px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                    userScrolled
+                      ? 'bg-white text-black'
+                      : autoScroll
+                        ? 'bg-white/14 text-white/90 hover:bg-white/20'
+                        : 'text-white/45 hover:text-white/80 hover:bg-white/10'
+                  }`}
+                  title="Toggle automatic lyrics scrolling"
+                >
+                  {userScrolled ? 'Resume Sync' : autoScroll ? 'Auto-Scroll On' : 'Auto-Scroll Off'}
+                </button>
+              )}
+            </div>
+
+            {/* Faded Edge Scroll Canvas */}
+            <div
+              ref={lyricsScrollRef}
+              onWheel={handleUserScroll}
+              onTouchMove={handleUserScroll}
+              className="flex-1 min-h-0 overflow-y-auto sleek-scroll lyrics-fade-mask pr-3 py-8"
+            >
             {tab === 'lyrics' ? (
               lyricsQuery.isLoading ? (
                 <div className="space-y-4 animate-pulse pt-4">
@@ -705,6 +713,7 @@ export function NowPlayingModal() {
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* Anchored Full-Width Bottom Transport Dock (Spotify Fullscreen signature) */}
@@ -729,8 +738,8 @@ export function NowPlayingModal() {
 
         {/* 3-Column Transport Row */}
         <div className="grid grid-cols-3 items-center gap-3">
-          {/* Left: Autoplay + subtle audio quality */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          {/* Left: Autoplay toggle (keeps playing similar songs after queue ends) */}
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={toggleAutoplay}
@@ -739,17 +748,11 @@ export function NowPlayingModal() {
                   ? 'bg-white/16 text-white hover:bg-white/22'
                   : 'text-white/55 hover:text-white hover:bg-white/10'
               }`}
-              title="Toggle Autoplay Radio"
+              title="Keep playing similar songs when your queue ends"
             >
               <Radio className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Radio {autoplay ? 'On' : 'Off'}</span>
+              <span className="hidden sm:inline">Autoplay</span>
             </button>
-            {audioQuality && (
-              <span className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-white/45">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80" />
-                {audioQuality}
-              </span>
-            )}
           </div>
 
           {/* Center: Crisp Pure White Play/Pause */}
@@ -814,9 +817,31 @@ export function NowPlayingModal() {
             </button>
           </div>
 
-          {/* Right: Sleek Custom Volume Slider */}
-          <div className="flex items-center justify-end gap-2">
-            <div className="hidden sm:flex items-center gap-2 w-32">
+          {/* Right: Lyrics toggle, Queue toggle & Custom Volume Slider */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setTab((cur) => (cur === 'lyrics' ? null : 'lyrics'))}
+              className={`relative p-2 rounded-full transition-colors cursor-pointer ${
+                tab === 'lyrics' ? 'text-white bg-white/15' : 'text-white/60 hover:text-white hover:bg-white/10'
+              }`}
+              title="Toggle Lyrics"
+              aria-label="Toggle Lyrics"
+            >
+              <Mic2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab((cur) => (cur === 'queue' ? null : 'queue'))}
+              className={`relative p-2 rounded-full transition-colors cursor-pointer ${
+                tab === 'queue' ? 'text-white bg-white/15' : 'text-white/60 hover:text-white hover:bg-white/10'
+              }`}
+              title="Toggle Up Next Queue"
+              aria-label="Toggle Up Next Queue"
+            >
+              <ListMusic className="w-4 h-4" />
+            </button>
+            <div className="hidden md:flex items-center gap-2 w-28 ml-1">
               <button
                 type="button"
                 onClick={() => setVolume(volume > 0 ? 0 : 0.8)}
