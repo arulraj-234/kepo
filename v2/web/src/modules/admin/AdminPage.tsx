@@ -294,6 +294,7 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
   const [q, setQ] = useState('');
   const [err, setErr] = useState('');
   const [detail, setDetail] = useState<any>(null);
+  const [pendingDelete, setPendingDelete] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
@@ -364,15 +365,7 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete ${u.username}?`)) return;
-                      try {
-                        await adminFetch(`/api/admin/users/${u.user_id}`, { method: 'DELETE' });
-                        load();
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : 'Failed to delete user');
-                      }
-                    }}
+                    onClick={() => setPendingDelete(u)}
                     className="p-1.5 text-white/45 hover:text-[#ff3b3f] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -383,6 +376,40 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
           </tbody>
         </table>
       </div>
+
+      {pendingDelete && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setPendingDelete(null); }}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-[#111113] border border-white/15 p-5 space-y-4">
+            <p className="font-mono text-[10px] uppercase text-[#ff3b3f]">Confirm Delete</p>
+            <p className="text-sm font-semibold">Delete user &ldquo;{pendingDelete.username}&rdquo;?</p>
+            <p className="text-xs text-white/50">This permanently removes their account and library data.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPendingDelete(null)} className="px-3 py-1.5 border border-white/20 font-mono text-[10px] uppercase cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingDelete;
+                  setPendingDelete(null);
+                  try {
+                    await adminFetch(`/api/admin/users/${target.user_id}`, { method: 'DELETE' });
+                    load();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to delete user');
+                  }
+                }}
+                className="px-3 py-1.5 bg-[#d92027] text-white font-mono text-[10px] uppercase cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {detail && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
@@ -420,6 +447,14 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
 function SongsSection({ refreshTick }: { refreshTick: number }) {
   const [songs, setSongs] = useState<any[]>([]);
   const [err, setErr] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<any>(null);
+  const [uploading, setUploading] = useState(false);
+  const [title, setTitle] = useState('');
+  const [artistName, setArtistName] = useState('');
+  const [genre, setGenre] = useState('');
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+
   const load = useCallback(async () => {
     try {
       const res = await adminFetch<{ songs: any[] }>('/api/songs');
@@ -433,8 +468,56 @@ function SongsSection({ refreshTick }: { refreshTick: number }) {
     load();
   }, [load, refreshTick]);
 
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!audioFile) return;
+    setUploading(true);
+    setErr('');
+    try {
+      const fd = new FormData();
+      fd.append('audio_file', audioFile);
+      fd.append('title', title.trim());
+      fd.append('artist_name', artistName.trim());
+      fd.append('genre', genre.trim());
+      if (coverFile) fd.append('cover_image_file', coverFile);
+      await adminFetch('/api/songs', { method: 'POST', body: fd });
+      setTitle('');
+      setArtistName('');
+      setGenre('');
+      setAudioFile(null);
+      setCoverFile(null);
+      await load();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <form onSubmit={handleUpload} className="bg-[#111113] border border-white/[0.08] p-4 space-y-3">
+        <p className="font-mono text-[10px] uppercase tracking-wider text-white/45">Upload Original Track</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Track title" className="bg-[#0a0a0c] border border-white/10 px-3 py-2 text-xs outline-none focus:border-[#d92027]" />
+          <input value={artistName} onChange={(e) => setArtistName(e.target.value)} placeholder="Album / Credit" className="bg-[#0a0a0c] border border-white/10 px-3 py-2 text-xs outline-none focus:border-[#d92027]" />
+          <input value={genre} onChange={(e) => setGenre(e.target.value)} placeholder="Genre" className="bg-[#0a0a0c] border border-white/10 px-3 py-2 text-xs outline-none focus:border-[#d92027]" />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <label className="font-mono text-[10px] text-white/60">
+            Audio *{' '}
+            <input type="file" accept="audio/*" required onChange={(e) => setAudioFile(e.target.files?.[0] || null)} className="ml-1 text-[10px]" />
+          </label>
+          <label className="font-mono text-[10px] text-white/60">
+            Cover{' '}
+            <input type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] || null)} className="ml-1 text-[10px]" />
+          </label>
+          <button type="submit" disabled={uploading || !audioFile} className="ml-auto px-4 py-1.5 bg-[#d92027] text-white font-mono text-[10px] uppercase disabled:opacity-50 cursor-pointer">
+            {uploading ? 'Uploading...' : 'Upload'}
+          </button>
+        </div>
+      </form>
+
       {err && <p className="font-mono text-xs text-[#ff5c60]">{err}</p>}
       <div className="bg-[#111113] border border-white/[0.08] overflow-x-auto">
         <table className="w-full text-left text-xs whitespace-nowrap">
@@ -457,15 +540,7 @@ function SongsSection({ refreshTick }: { refreshTick: number }) {
                 <td className="px-5 py-3 text-right">
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete "${s.title}"?`)) return;
-                      try {
-                        await adminFetch(`/api/songs/${s.song_id}`, { method: 'DELETE' });
-                        load();
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : 'Failed to delete song');
-                      }
-                    }}
+                    onClick={() => setPendingDelete(s)}
                     className="p-1.5 text-white/45 hover:text-[#ff3b3f] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -479,6 +554,39 @@ function SongsSection({ refreshTick }: { refreshTick: number }) {
           </tbody>
         </table>
       </div>
+
+      {pendingDelete && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setPendingDelete(null); }}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-[#111113] border border-white/15 p-5 space-y-4">
+            <p className="font-mono text-[10px] uppercase text-[#ff3b3f]">Confirm Delete</p>
+            <p className="text-sm font-semibold">Delete &ldquo;{pendingDelete.title}&rdquo;?</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPendingDelete(null)} className="px-3 py-1.5 border border-white/20 font-mono text-[10px] uppercase cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingDelete;
+                  setPendingDelete(null);
+                  try {
+                    await adminFetch(`/api/songs/${target.song_id}`, { method: 'DELETE' });
+                    load();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to delete song');
+                  }
+                }}
+                className="px-3 py-1.5 bg-[#d92027] text-white font-mono text-[10px] uppercase cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -585,8 +693,30 @@ function RoadmapSection({ refreshTick }: { refreshTick: number }) {
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
         {items.map((f) => (
           <div key={f.feature_id} className="bg-[#111113] border border-white/[0.08] p-4 flex flex-col">
-            <div className="flex justify-between items-center mb-2">
-              <span className="font-mono text-[9px] uppercase px-2 py-0.5 border border-white/15">{f.status}</span>
+            <div className="flex justify-between items-center gap-2 mb-2">
+              <select
+                value={f.status}
+                onChange={async (e) => {
+                  const status = e.target.value;
+                  try {
+                    await adminFetch(`/api/admin/roadmap/${f.feature_id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ status }),
+                    });
+                    load();
+                  } catch (e2) {
+                    setErr(e2 instanceof Error ? e2.message : 'Failed to update status');
+                  }
+                }}
+                aria-label={`Status for ${f.title}`}
+                className="bg-[#0a0a0c] border border-white/15 px-2 py-0.5 font-mono text-[9px] uppercase text-white outline-none focus:border-[#d92027]"
+              >
+                {['planned', 'in_progress', 'completed', 'shipped', 'cancelled'].map((st) => (
+                  <option key={st} value={st}>
+                    {st.replace('_', ' ')}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={async () => {

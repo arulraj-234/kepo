@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, getToken } from '../../shared/api';
+import { API_BASE, apiRequest, getToken } from '../../shared/api';
 import { extractCoverAccent } from '../../shared/color';
 import { useToast } from '../../shared/ToastContext';
 import type { Track } from '../../shared/types';
@@ -363,9 +363,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const inferBitrate = (url: string) =>
     url.includes('_320.') ? '320kbps' : url.includes('_160.') ? '160kbps' : url.includes('_96.') ? '96kbps' : 'HQ';
 
+  const normalizeAudioUrl = (url: string) =>
+    url.startsWith('/api/') ? `${API_BASE}${url}` : url;
+
   const resolveAudio = useCallback(async (track: Track, forceFresh = false): Promise<{ url: string; id: string; quality: string }> => {
     if (!forceFresh && track.audio_url) {
-      return { url: track.audio_url, id: track.id, quality: inferBitrate(track.audio_url) };
+      const url = normalizeAudioUrl(track.audio_url);
+      return { url, id: track.id, quality: inferBitrate(url) };
     }
     if (!forceFresh) {
       const cached = resolvedCache.current.get(track.id);

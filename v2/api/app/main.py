@@ -19,6 +19,13 @@ async def lifespan(_: FastAPI):
     if settings.environment.lower() != "development" and settings.jwt_secret == "kepo-v2-dev-secret-change-me":
         print("[SECURITY WARNING] Default JWT_SECRET is in use outside development!")
     await init_db_pool()
+    pool = get_pool()
+    if pool:
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM catalog_cache WHERE expires_at < now() - interval '7 days'")
+        except Exception:
+            pass
     await saavn_client.start()
     await deezer_client.start()
     yield

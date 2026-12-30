@@ -528,7 +528,7 @@ async def admin_user_details(user_id: str, _admin: dict = Depends(_require_admin
             uid,
         )
 
-    u_dict = {**dict(user), "user_id": str(user["user_id"]), "has_active_session": True, "created_at": str(user["created_at"] or "")}
+    u_dict = {**dict(user), "user_id": str(user["user_id"]), "created_at": str(user["created_at"] or "")}
     return {
         "user": u_dict,
         "stats": dict(stats),
