@@ -1,4 +1,4 @@
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Mic2, Radio, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, setAuthSession } from '../../shared/api';
@@ -20,21 +20,12 @@ function GoogleIcon() {
 export function LandingPage() {
   const navigate = useNavigate();
   const [loginOpen, setLoginOpen] = useState(false);
-  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
-  const [recordAngle, setRecordAngle] = useState(0);
+  const [vinylHovered, setVinylHovered] = useState(false);
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
-  // Real vinyl records spin clockwise (+deg). Every hover advances +30deg forward.
-  const handleNavEnter = (label: string) => {
-    if (hoveredNav !== label) {
-      setHoveredNav(label);
-      setRecordAngle((a) => a + 30);
-    }
-  };
 
   const handleGoogle = async () => {
     setError('');
@@ -82,292 +73,291 @@ export function LandingPage() {
     }
   };
 
-  const navItems = [
-    { label: 'DISCOVER', action: () => navigate('/discover') },
-    { label: 'SEARCH', action: () => navigate('/search') },
-    { label: 'SIGN IN', action: () => setLoginOpen(true) },
-    { label: 'REGISTER', action: () => navigate('/register') },
-  ];
-
   return (
-    <div className="min-h-screen bg-[#0a0a0c] text-[#f4f4f2] relative overflow-hidden flex flex-col justify-between select-none">
-      {/* Subtle architectural dark grid + crimson center glow + vignette */}
+    <div className="min-h-[100dvh] bg-[#060608] text-[#f4f4f5] relative overflow-x-clip flex flex-col">
+      {/* Subtle architectural dark grid + soft neutral radial spotlight */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none fixed inset-0"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)',
+            'linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px)',
           backgroundSize: '64px 64px',
+          maskImage: 'radial-gradient(ellipse 80% 70% at 60% 45%, #000 30%, transparent 100%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 80% 70% at 60% 45%, #000 30%, transparent 100%)',
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none fixed inset-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 48%, rgba(217,32,39,0.16) 0%, rgba(217,32,39,0.04) 28%, rgba(10,10,12,0) 60%), radial-gradient(circle at 50% 50%, transparent 45%, rgba(0,0,0,0.75) 100%)',
+            'radial-gradient(circle at 72% 48%, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.015) 32%, transparent 62%)',
         }}
       />
 
-      {/* Dark Vinyl Record centerpiece that rotates smoothly as you hover different buttons */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+      {/* Minimal Header — single source of truth for navigation */}
+      <header
+        style={{ paddingTop: 'calc(var(--safe-top) + 1rem)' }}
+        className="relative z-20 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pb-4 flex items-center justify-between gap-4"
       >
-        <div
-          className="relative rounded-full flex items-center justify-center transition-transform duration-700 ease-out"
-          style={{
-            width: 'min(78vw, 560px)',
-            height: 'min(78vw, 560px)',
-            transform: `rotate(${recordAngle}deg) scale(${hoveredNav ? 1.03 : 1})`,
-            background: [
-              // Diagonal vinyl light sheen
-              'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.08) 28deg, transparent 62deg, transparent 180deg, rgba(255,255,255,0.07) 210deg, transparent 245deg)',
-              // Fine pressed vinyl grooves
-              'repeating-radial-gradient(circle at center, #0e0e11 0px, #0e0e11 2px, #17171b 3px, #0b0b0e 4px)',
-            ].join(', '),
-            boxShadow: hoveredNav
-              ? '0 0 0 1px rgba(255,255,255,0.14), 0 0 90px rgba(217,32,39,0.22), 0 28px 80px rgba(0,0,0,0.85)'
-              : '0 0 0 1px rgba(255,255,255,0.08), 0 0 55px rgba(217,32,39,0.12), 0 24px 70px rgba(0,0,0,0.8)',
-          }}
-        >
-          {/* Lead-in / run-out groove accent rings */}
-          <div
-            className="absolute rounded-full border border-white/[0.08]"
-            style={{ width: '92%', height: '92%' }}
-          />
-          <div
-            className="absolute rounded-full border border-white/[0.06]"
-            style={{ width: '68%', height: '68%' }}
-          />
+        <Link to="/" className="inline-flex items-center gap-3 shrink-0">
+          <img src="/kepo-logo-light.png" alt="Kepo" className="h-9 sm:h-10 w-auto object-contain select-none" />
+        </Link>
 
-          {/* Tiny groove markers around the record edge so rotation reads clearly */}
-          {[0, 90, 180, 270].map((deg) => (
-            <span
-              key={deg}
-              className="absolute w-1 h-3 bg-[#d92027]/70"
-              style={{
-                top: '50%',
-                left: '50%',
-                transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(calc(min(78vw, 560px) * -0.44))`,
-              }}
-            />
-          ))}
-
-          {/* Matte dark + crimson center vinyl label */}
-          <div
-            className="absolute rounded-full bg-[#111113] border border-[#d92027]/55 flex items-center justify-center"
-            style={{
-              width: 'min(34vw, 220px)',
-              height: 'min(34vw, 220px)',
-              boxShadow: 'inset 0 0 36px rgba(217,32,39,0.22), 0 0 24px rgba(0,0,0,0.75)',
-            }}
-          >
-            <div className="absolute inset-3 rounded-full border border-dashed border-white/15" />
-            <span className="absolute top-5 font-mono text-[8px] tracking-[0.28em] text-white/45 uppercase">
-              SIDE A · 33 RPM
-            </span>
-            <img
-              src="/kepo-mark-light.png"
-              alt=""
-              className="relative w-20 sm:w-28 h-auto object-contain opacity-95 drop-shadow-[0_0_22px_rgba(217,32,39,0.45)]"
-            />
-            <span className="absolute bottom-5 font-mono text-[8px] tracking-[0.28em] text-[#ff3b3f]/80 uppercase">
-              KEPO
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Top Editorial Utility Bar */}
-      <header className="relative z-20 px-5 sm:px-8 py-5 flex items-start justify-between">
-        <div className="flex items-center gap-6">
-          <img src="/kepo-logo-light.png" alt="Kepo" className="h-9 sm:h-11 w-auto object-contain" />
-          <p className="hidden sm:block font-mono text-[10px] leading-tight uppercase tracking-wider text-white/45">
-            Raw sound.
-            <br />
-            Zero clutter.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-5">
+        <nav className="flex items-center gap-2 sm:gap-3" aria-label="Primary">
           <Link
-            to="/discover"
-            className="font-mono text-[11px] uppercase tracking-wider text-white/60 hover:text-white transition-colors"
+            to="/search"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors"
           >
-            Browse
+            <Search className="w-3.5 h-3.5" /> Search
           </Link>
           <button
             type="button"
-            onMouseEnter={() => handleNavEnter('TUNE IN')}
-            onMouseLeave={() => setHoveredNav(null)}
-            onClick={() => setLoginOpen(true)}
-            className="px-3.5 py-1.5 border border-white/80 text-[11px] font-mono uppercase tracking-wider text-white hover:bg-[#d92027] hover:border-[#d92027] transition-colors cursor-pointer"
+            onClick={() => {
+              setError('');
+              setLoginOpen(true);
+            }}
+            className="px-4 py-2 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-semibold text-white transition-colors cursor-pointer"
           >
-            TUNE IN
+            Sign In
           </button>
-        </div>
+          <Link
+            to="/register"
+            className="px-4 py-2 rounded-full bg-white text-black hover:bg-white/90 text-xs font-bold transition-colors"
+          >
+            Get Started
+          </Link>
+        </nav>
       </header>
 
-      {/* Center 4-Column Horizontal Monospace Nav Band */}
-      <nav className="relative z-20 px-6 sm:px-14 grid grid-cols-2 sm:grid-cols-4 gap-4 items-center text-center">
-        {navItems.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onMouseEnter={() => handleNavEnter(item.label)}
-            onMouseLeave={() => setHoveredNav(null)}
-            onClick={item.action}
-            className="group py-2.5 font-mono text-xs sm:text-sm tracking-[0.2em] text-white/75 hover:text-[#ff3b3f] transition-colors cursor-pointer"
-          >
-            <span className="relative inline-block">
-              {item.label}
-              <span className="block h-[1px] w-0 group-hover:w-full bg-[#d92027] transition-all duration-300" />
-            </span>
-          </button>
-        ))}
-      </nav>
+      {/* Main Split Hero — zero overlapping text on vinyl, fits cleanly on desktop & mobile */}
+      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 py-8 lg:py-0 flex flex-col-reverse lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] items-center gap-10 lg:gap-12">
+        {/* Left: Editorial Copy & Clear Primary CTAs */}
+        <div className="w-full max-w-xl text-center lg:text-left space-y-6 animate-blur-fade">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.09] text-[11px] font-mono uppercase tracking-[0.16em] text-white/75">
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+            Raw sound · Zero clutter
+          </div>
 
-      {/* Bottom Editorial Anchor + Hardware Login Trigger */}
-      <footer className="relative z-20 px-5 sm:px-8 pb-6 flex items-end justify-between gap-4">
-        <div className="max-w-xs sm:max-w-md">
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-[1.03]">
-            <span className="font-mono font-normal text-xl sm:text-3xl text-[#ff3b3f] align-middle mr-2">
-              ①
-            </span>
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.03]">
             Drop the needle on everything.
           </h1>
-          <div className="mt-3 flex items-center gap-3">
-            <div className="flex items-end gap-[3px] h-3.5" aria-hidden="true">
-              <span className="w-[2px] h-2 bg-[#d92027] eq-bar" />
-              <span className="w-[2px] h-3.5 bg-[#ff3b3f] eq-bar" style={{ animationDelay: '0.15s' }} />
-              <span className="w-[2px] h-2.5 bg-[#d92027] eq-bar" style={{ animationDelay: '0.3s' }} />
-              <span className="w-[2px] h-3 bg-white/70 eq-bar" style={{ animationDelay: '0.45s' }} />
-            </div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/45">
-              Stream instant · No noise
+
+          <p className="text-sm sm:text-base text-brand-muted leading-relaxed max-w-md mx-auto lg:mx-0">
+            Stream Hindi, English, K-Pop, and Indie instantly. Clean playback, synced lyrics, personal playlists, and zero distractions.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
+            <Link
+              to="/discover"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black text-sm font-bold hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-xl"
+            >
+              Start Listening <ArrowRight className="w-4 h-4" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setLoginOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white transition-colors cursor-pointer"
+            >
+              Sign In
+            </button>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs text-white/60">
+            <span className="inline-flex items-center gap-1.5">
+              <Mic2 className="w-3.5 h-3.5 text-white/75" /> Synced Lyrics
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-white/75" /> Smart Autoplay
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-white/75" /> Free &amp; Ad-Free
             </span>
           </div>
         </div>
 
-        {/* Minimal LED Hardware Widget -> opens Login */}
-        <button
-          type="button"
-          onMouseEnter={() => handleNavEnter('TUNE IN')}
-          onMouseLeave={() => setHoveredNav(null)}
-          onClick={() => setLoginOpen(true)}
-          className="shrink-0 w-28 sm:w-32 bg-[#141416] border border-white/20 p-2 hover:border-[#d92027] transition-colors cursor-pointer text-left"
-        >
-          <div className="border border-[#d92027]/50 bg-[#09090b] px-2 py-2 flex flex-col items-center gap-1.5">
-            <span className="font-mono text-[9px] tracking-[0.16em] text-[#ff3b3f] uppercase text-center leading-tight">
-              TUNE IN
-              <br />
-              SIGN IN
-            </span>
-            <span className="w-1.5 h-5 bg-[#ff3b3f] shadow-[0_0_10px_#ff3b3f]" />
+        {/* Right: Clean Spinning Vinyl Showcase (center label stays UPRIGHT & readable!) */}
+        <div className="w-full flex items-center justify-center select-none">
+          <div
+            onMouseEnter={() => setVinylHovered(true)}
+            onMouseLeave={() => setVinylHovered(false)}
+            className="relative w-[250px] sm:w-[330px] lg:w-[420px] xl:w-[460px] aspect-square flex items-center justify-center"
+          >
+            {/* Ambient soft halo */}
+            <div
+              aria-hidden="true"
+              className={`absolute inset-4 rounded-full blur-3xl transition-opacity duration-500 ${
+                vinylHovered ? 'opacity-30 bg-white/30' : 'opacity-15 bg-white/20'
+              }`}
+            />
+
+            {/* Rotating grooved vinyl disc (ONLY the disc & sheen spin — never the center logo!) */}
+            <div
+              className="absolute inset-0 rounded-full animate-[spin_28s_linear_infinite]"
+              style={{
+                animationDuration: vinylHovered ? '10s' : '28s',
+                background: [
+                  'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.11) 26deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.09) 210deg, transparent 244deg)',
+                  'repeating-radial-gradient(circle at center, #0e0e11 0px, #0e0e11 2px, #19191f 3px, #0a0a0d 4px)',
+                ].join(', '),
+                boxShadow:
+                  '0 0 0 1px rgba(255,255,255,0.10), 0 30px 90px rgba(0,0,0,0.85), inset 0 0 24px rgba(0,0,0,0.65)',
+              }}
+            >
+              <div className="absolute inset-[4%] rounded-full border border-white/[0.08]" />
+              <div className="absolute inset-[16%] rounded-full border border-white/[0.06]" />
+              <div className="absolute inset-[29%] rounded-full border border-white/[0.05]" />
+              <span className="absolute top-[5%] left-1/2 -translate-x-1/2 w-1 h-2.5 rounded-full bg-white/60" />
+              <span className="absolute bottom-[5%] left-1/2 -translate-x-1/2 w-1 h-2.5 rounded-full bg-white/60" />
+            </div>
+
+            {/* Stationary upright center label */}
+            <div
+              className="relative z-10 w-[39%] h-[39%] rounded-full bg-[#111114] border border-white/20 flex flex-col items-center justify-center shadow-[inset_0_0_28px_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.8)]"
+            >
+              <div className="absolute inset-2.5 rounded-full border border-dashed border-white/15" />
+              <span className="absolute top-3.5 sm:top-4 font-mono text-[7px] sm:text-[8px] tracking-[0.26em] text-white/45 uppercase">
+                SIDE A · 33 RPM
+              </span>
+              <img
+                src="/kepo-mark-light.png"
+                alt=""
+                className="relative w-12 sm:w-16 lg:w-20 h-auto object-contain opacity-95"
+              />
+              <span className="absolute bottom-3.5 sm:bottom-4 font-mono text-[7px] sm:text-[8px] tracking-[0.28em] text-white/65 uppercase">
+                KEPO
+              </span>
+            </div>
           </div>
-        </button>
+        </div>
+      </main>
+
+      {/* Clean Minimal Footer */}
+      <footer
+        style={{ paddingBottom: 'calc(var(--safe-bottom) + 1.25rem)' }}
+        className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-white/45"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-end gap-[2.5px] h-3" aria-hidden="true">
+            <span className="w-[2px] h-1.5 bg-white/60 eq-bar" />
+            <span className="w-[2px] h-3 bg-white eq-bar" style={{ animationDelay: '0.15s' }} />
+            <span className="w-[2px] h-2 bg-white/70 eq-bar" style={{ animationDelay: '0.3s' }} />
+          </div>
+          <span className="font-mono uppercase tracking-[0.16em]">Stream instant · No noise</span>
+        </div>
+        <div className="flex items-center gap-4">
+          <Link to="/discover" className="hover:text-white transition-colors">Discover</Link>
+          <Link to="/search" className="hover:text-white transition-colors">Search</Link>
+          <Link to="/register" className="hover:text-white transition-colors">Create Account</Link>
+        </div>
       </footer>
 
-      {/* Stark Dark Tilted Editorial Login Modal (underline-only inputs, zero rounded SaaS boxes) */}
+      {/* Clean Centered Monochrome Glass Login Modal */}
       {loginOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kepo-login-title"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLoginOpen(false);
           }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div
-            style={{ transform: 'rotate(-0.6deg)' }}
-            className="w-full max-w-md bg-[#111113] text-white border border-white/15 p-7 sm:p-9 shadow-2xl relative"
-          >
-            <div className="flex items-start justify-between mb-6">
+          <div className="w-full max-w-sm rounded-3xl bg-[#111114]/98 text-white border border-white/[0.12] p-7 shadow-2xl space-y-5 animate-blur-fade">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-white/50">
-                  / KEPO — ACCESS /
-                </p>
-                <h2 className="text-2xl font-bold tracking-tight mt-1">Sign In</h2>
+                <h2 id="kepo-login-title" className="text-xl font-bold tracking-tight">Sign in to Kepo</h2>
+                <p className="text-xs text-brand-muted mt-1">Sync your likes, playlists, and listening stats.</p>
               </div>
               <button
                 type="button"
                 onClick={() => setLoginOpen(false)}
-                className="px-2.5 py-1 border border-white/25 font-mono text-[10px] uppercase tracking-wider text-white/80 hover:bg-white hover:text-black transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-brand-muted hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Close sign in dialog"
               >
-                ↩ BACK
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {error && (
-              <p className="mb-4 font-mono text-xs text-[#ff5c60] border-l-2 border-[#d92027] pl-3 py-1">
+              <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-xl px-3.5 py-2.5">
                 {error}
               </p>
             )}
 
             {(isDirectGoogleConfigured || isOAuthConfigured) && (
-              <button
-                type="button"
-                onClick={handleGoogle}
-                className="w-full py-2.5 px-4 border border-white/25 bg-white text-black hover:bg-white/90 font-mono text-xs uppercase tracking-wider font-bold flex items-center justify-center gap-2.5 transition-colors cursor-pointer mb-5"
-              >
-                <GoogleIcon />
-                Continue with Google
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleGoogle}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <GoogleIcon />
+                  Continue with Google
+                </button>
+                <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-brand-muted">
+                  <span className="h-px flex-1 bg-white/[0.08]" />
+                  or
+                  <span className="h-px flex-1 bg-white/[0.08]" />
+                </div>
+              </>
             )}
 
-            <form onSubmit={onSubmit} className="space-y-5">
+            <form onSubmit={onSubmit} className="space-y-3">
               <div>
-                <label className="block font-mono text-[10px] uppercase tracking-widest text-white/50 mb-1">
-                  EMAIL / USERNAME
-                </label>
+                <label htmlFor="kepo-login-id" className="sr-only">Email or username</label>
                 <input
+                  id="kepo-login-id"
                   type="text"
                   required
+                  autoFocus
+                  placeholder="Email or username"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
-                  className="w-full bg-transparent border-b border-white/25 focus:border-[#d92027] py-2 text-sm text-white outline-none transition-colors"
+                  className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30 transition-colors"
                 />
               </div>
 
-              <div>
-                <label className="block font-mono text-[10px] uppercase tracking-widest text-white/50 mb-1">
-                  PASSWORD
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPw ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-transparent border-b border-white/25 focus:border-[#d92027] py-2 pr-8 text-sm text-white outline-none transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 text-white/45 hover:text-white cursor-pointer"
-                    aria-label={showPw ? 'Hide password' : 'Show password'}
-                  >
-                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+              <div className="relative">
+                <label htmlFor="kepo-login-pw" className="sr-only">Password</label>
+                <input
+                  id="kepo-login-pw"
+                  type={showPw ? 'text' : 'password'}
+                  required
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 pr-10 text-sm text-white outline-none focus:border-white/30 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-muted hover:text-white cursor-pointer"
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                >
+                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
 
-              <div className="pt-2 flex items-center justify-between gap-3">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="px-6 py-2.5 border border-white text-xs font-mono uppercase tracking-widest text-white hover:bg-[#d92027] hover:border-[#d92027] transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {loading ? 'SIGNING IN...' : 'ENTER →'}
-                </button>
-                <Link
-                  to="/register"
-                  className="font-mono text-[11px] uppercase tracking-wider text-white/60 hover:text-white"
-                >
-                  Create account
-                </Link>
-              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {loading ? 'Signing in...' : 'Sign In'}
+              </button>
             </form>
+
+            <p className="text-xs text-brand-muted text-center">
+              New to Kepo?{' '}
+              <Link to="/register" className="text-white font-semibold hover:underline">
+                Create an account
+              </Link>
+            </p>
           </div>
         </div>
       )}
