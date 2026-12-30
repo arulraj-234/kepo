@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, setAuthSession } from '../../shared/api';
-import { isDirectGoogleConfigured, startDirectGoogleOAuth } from '../../shared/googleAuth';
+import { isDirectGoogleConfigured, isEmbeddedAndroidWebView, startDirectGoogleOAuth } from '../../shared/googleAuth';
 import { isOAuthConfigured, signInWithOAuth } from '../../shared/supabase';
 import type { User } from '../../shared/types';
 
@@ -37,6 +37,11 @@ export function LandingPage() {
   const handleGoogle = async () => {
     setError('');
     try {
+      if (isEmbeddedAndroidWebView()) {
+        throw new Error(
+          'Google blocks sign-in inside embedded Android apps. Sign in with your email/password here instead.'
+        );
+      }
       if (isDirectGoogleConfigured) {
         startDirectGoogleOAuth();
         return;
@@ -46,6 +51,15 @@ export function LandingPage() {
       setError(err instanceof Error ? err.message : 'Google sign-in failed');
     }
   };
+
+  useEffect(() => {
+    if (!loginOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLoginOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [loginOpen]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -256,7 +270,12 @@ export function LandingPage() {
 
       {/* Stark Dark Tilted Editorial Login Modal (underline-only inputs, zero rounded SaaS boxes) */}
       {loginOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLoginOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div
             style={{ transform: 'rotate(-0.6deg)' }}
             className="w-full max-w-md bg-[#111113] text-white border border-white/15 p-7 sm:p-9 shadow-2xl relative"

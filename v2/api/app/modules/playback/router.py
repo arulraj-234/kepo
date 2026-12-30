@@ -67,16 +67,19 @@ async def get_recent_tracks(current_user: dict = Depends(get_current_user)):
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT DISTINCT ON (source, external_id)
-                   source, external_id, title, artist_names, cover_url, snapshot, streamed_at
-            FROM streams
-            WHERE user_id = $1::uuid
-            ORDER BY source, external_id, streamed_at DESC
-            LIMIT 20
+            SELECT source, external_id, title, artist_names, cover_url, snapshot, streamed_at
+            FROM (
+                SELECT DISTINCT ON (source, external_id)
+                       source, external_id, title, artist_names, cover_url, snapshot, streamed_at
+                FROM streams
+                WHERE user_id = $1::uuid
+                ORDER BY source, external_id, streamed_at DESC
+            ) sub
+            ORDER BY streamed_at DESC
+            LIMIT 15
             """,
             current_user["sub"],
         )
-    sorted_rows = sorted(rows, key=lambda r: r["streamed_at"], reverse=True)[:15]
     return {
         "tracks": [
             {
@@ -87,7 +90,7 @@ async def get_recent_tracks(current_user: dict = Depends(get_current_user)):
                 "artist_name": r["artist_names"],
                 "cover_url": r["cover_url"],
             }
-            for r in sorted_rows
+            for r in rows
         ]
     }
 

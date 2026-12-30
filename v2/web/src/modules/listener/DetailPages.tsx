@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, Bookmark, Check, Pencil, Play, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Bookmark, Check, Pencil, Play, Trash2, UserPlus, X } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
@@ -109,10 +110,10 @@ export function ArtistDetailPage() {
         {data.top_tracks.length ? (
           data.top_tracks.map((track, idx) => (
             <TrackRow
-              key={track.id}
+              key={`${track.source}:${track.id}`}
               track={track}
               index={idx}
-              isActive={currentTrack?.id === track.id}
+              isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
               isPlaying={isPlaying}
               isLiked={likedIds.has(`${track.source}:${track.id}`)}
               onPlay={() => playTrack(track, data.top_tracks)}
@@ -179,10 +180,10 @@ export function AlbumDetailPage() {
         <div className="space-y-1">
           {data.tracks.map((track, idx) => (
             <TrackRow
-              key={track.id}
+              key={`${track.source}:${track.id}`}
               track={track}
               index={idx}
-              isActive={currentTrack?.id === track.id}
+              isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
               isPlaying={isPlaying}
               isLiked={likedIds.has(`${track.source}:${track.id}`)}
               onPlay={() => playTrack(track, data.tracks)}
@@ -205,6 +206,10 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
   const loggedIn = Boolean(getToken());
 
   const endpoint = isLocal ? `/v2/library/playlists/${id}` : `/v2/catalog/playlists/${id}`;
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [actionError, setActionError] = useState('');
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['playlist', isLocal ? 'local' : 'catalog', id],
     queryFn: () => apiRequest<PlaylistDetail>(endpoint),
@@ -247,6 +252,11 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['playlist', 'local', id] });
       qc.invalidateQueries({ queryKey: ['library', 'playlists'] });
+      setRenameOpen(false);
+      setActionError('');
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : 'Failed to rename playlist');
     },
   });
 
@@ -255,6 +265,9 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['library', 'playlists'] });
       navigate('/library', { replace: true });
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete playlist');
     },
   });
 
@@ -266,6 +279,10 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['playlist', 'local', id] });
       qc.invalidateQueries({ queryKey: ['library', 'playlists'] });
+      setActionError('');
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : 'Failed to remove track');
     },
   });
 
@@ -321,10 +338,9 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
                 <button
                   type="button"
                   onClick={() => {
-                    const next = prompt('Rename playlist:', data.title);
-                    if (next?.trim() && next.trim() !== data.title) {
-                      renameMutation.mutate(next.trim());
-                    }
+                    setActionError('');
+                    setRenameTitle(data.title);
+                    setRenameOpen(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border border-white/20 text-brand-primary hover:border-white/40 hover:text-white"
                 >
@@ -333,9 +349,8 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (confirm(`Delete "${data.title}"?`)) {
-                      deleteMutation.mutate();
-                    }
+                    setActionError('');
+                    setDeleteOpen(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border border-red-500/30 text-red-300 hover:bg-red-500/10"
                 >
@@ -344,8 +359,89 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
               </>
             )}
           </div>
+          {actionError && !renameOpen && !deleteOpen && (
+            <p className="text-xs text-red-300 mt-2">{actionError}</p>
+          )}
         </div>
       </div>
+
+      {renameOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRenameOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!renameTitle.trim() || renameTitle.trim() === data.title) {
+                setRenameOpen(false);
+                return;
+              }
+              renameMutation.mutate(renameTitle.trim());
+            }}
+            className="w-full max-w-sm rounded-2xl bg-brand-surface border border-white/[0.1] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">Rename Playlist</h2>
+              <button type="button" onClick={() => setRenameOpen(false)} className="p-1 text-brand-muted hover:text-white" aria-label="Close">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              maxLength={120}
+              value={renameTitle}
+              onChange={(e) => setRenameTitle(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/30"
+            />
+            {actionError && <p className="text-xs text-red-300">{actionError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRenameOpen(false)} className="px-4 py-2 rounded-full text-xs font-semibold text-brand-muted hover:text-white">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!renameTitle.trim() || renameMutation.isPending}
+                style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
+                className="px-5 py-2 rounded-full text-black text-xs font-bold disabled:opacity-50"
+              >
+                {renameMutation.isPending ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {deleteOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeleteOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-brand-surface border border-white/[0.1] p-5 space-y-4 shadow-2xl">
+            <h2 className="text-base font-bold text-white">Delete &ldquo;{data.title}&rdquo;?</h2>
+            <p className="text-xs text-brand-muted">This removes the playlist from your library permanently.</p>
+            {actionError && <p className="text-xs text-red-300">{actionError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteOpen(false)} className="px-4 py-2 rounded-full text-xs font-semibold text-brand-muted hover:text-white">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {data.tracks.length ? (
         <div className="space-y-1">

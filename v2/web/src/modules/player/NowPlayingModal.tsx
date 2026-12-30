@@ -23,15 +23,15 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
 import type { PlaylistSummary } from '../../shared/types';
-import { usePlayer } from './PlayerContext';
+import { usePlaybackTime, usePlayer } from './PlayerContext';
 
 type PanelTab = 'lyrics' | 'queue';
 
 export function NowPlayingModal() {
+  const currentTime = usePlaybackTime();
   const {
     currentTrack,
     isPlaying,
-    currentTime,
     duration,
     volume,
     queue,

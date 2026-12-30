@@ -144,40 +144,6 @@ class DeezerClient:
         raw = (data or {}).get("data") or []
         return [_album_from_dz(a) for a in raw if isinstance(a, dict) and a.get("id")]
 
-    async def get_global_chart(self) -> dict[str, Any]:
-        data = await self._get("/chart/0", {"limit": 30}, ttl=1800) or {}
-        tracks = [_track_from_dz(t) for t in (data.get("tracks", {}).get("data") or []) if isinstance(t, dict) and t.get("id")]
-        artists = [_artist_from_dz(a) for a in (data.get("artists", {}).get("data") or []) if isinstance(a, dict) and a.get("id")]
-        albums = [_album_from_dz(al) for al in (data.get("albums", {}).get("data") or []) if isinstance(al, dict) and al.get("id")]
-        playlists = [
-            pl for pl in (_playlist_from_dz(p) for p in (data.get("playlists", {}).get("data") or []) if isinstance(p, dict) and p.get("id"))
-            if pl.song_count > 0
-        ]
-        # Guard against geo-blocked Deezer responses that return empty tracks/albums + obscure artists
-        if not tracks and not albums:
-            return {"tracks": [], "artists": [], "albums": [], "playlists": playlists}
-        # Keep seasonal holiday items from dominating the entire chart
-        def _cap_seasonal(items: list[Any], title_attr: str, cap: int = 1) -> list[Any]:
-            primary, seasonal = [], []
-            for it in items:
-                txt = str(getattr(it, title_attr, "") or "").lower()
-                if any(k in txt for k in ("christmas", "xmas", "holiday", "jingle", "santa")):
-                    seasonal.append(it)
-                else:
-                    primary.append(it)
-            return primary + seasonal[:cap]
-
-        tracks = _cap_seasonal(tracks, "title", cap=2)
-        playlists = _cap_seasonal(playlists, "title", cap=1)
-        # Prefer recent albums first in New Releases
-        albums.sort(key=lambda a: int(a.year) if str(a.year).isdigit() else 0, reverse=True)
-        return {
-            "tracks": tracks,
-            "artists": artists,
-            "albums": albums,
-            "playlists": playlists,
-        }
-
     async def search_tracks(self, query: str, limit: int = 20) -> list[Track]:
         data = await self._get("/search/track", {"q": query, "limit": limit}, ttl=900)
         raw = (data or {}).get("data") or []

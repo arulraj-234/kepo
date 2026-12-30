@@ -1,14 +1,31 @@
+import asyncio
 import re
 import secrets
+import asyncpg
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from app.core.config import get_settings
-from app.core.cache import catalog_cache
+from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
 from app.core.db import get_pool
 from app.core.security import create_access_token, get_current_user, hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+_oauth_client: httpx.AsyncClient | None = None
+
+
+def _get_oauth_client() -> httpx.AsyncClient:
+    global _oauth_client
+    if _oauth_client is None or _oauth_client.is_closed:
+        _oauth_client = httpx.AsyncClient(timeout=10.0)
+    return _oauth_client
+
+
+async def close_oauth_client() -> None:
+    global _oauth_client
+    if _oauth_client is not None and not _oauth_client.is_closed:
+        await _oauth_client.aclose()
+    _oauth_client = None
 
 
 class RegisterBody(BaseModel):
@@ -59,7 +76,7 @@ async def register(body: RegisterBody):
     pool = get_pool()
     if not pool:
         raise HTTPException(status_code=503, detail="Database not configured")
-    pw_hash = hash_password(body.password)
+    pw_hash = await asyncio.to_thread(hash_password, body.password)
     is_onboarded = body.role == "artist"
     async with pool.acquire() as conn:
         exists = await conn.fetchrow(
@@ -70,20 +87,23 @@ async def register(body: RegisterBody):
         if exists:
             msg = "Username is already taken" if exists["username"] == body.username else "Email is already registered"
             raise HTTPException(status_code=409, detail=msg)
-        row = await conn.fetchrow(
-            """
-            INSERT INTO users (username, email, password_hash, role, first_name, last_name, onboarding_completed)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING id, username, email, role, first_name, last_name, avatar_url, streaming_quality, onboarding_completed
-            """,
-            body.username,
-            body.email.lower(),
-            pw_hash,
-            body.role,
-            body.first_name.strip(),
-            body.last_name.strip(),
-            is_onboarded,
-        )
+        try:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO users (username, email, password_hash, role, first_name, last_name, onboarding_completed)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING id, username, email, role, first_name, last_name, avatar_url, streaming_quality, onboarding_completed
+                """,
+                body.username,
+                body.email.lower(),
+                pw_hash,
+                body.role,
+                body.first_name.strip(),
+                body.last_name.strip(),
+                is_onboarded,
+            )
+        except asyncpg.UniqueViolationError:
+            raise HTTPException(status_code=409, detail="Username or email is already registered")
     token = create_access_token(str(row["id"]), row["email"], row["role"])
     return {"token": token, "user": _user_dict(row)}
 
@@ -104,7 +124,7 @@ async def login(body: LoginBody):
             body.login_id.lower(),
             body.login_id,
         )
-    if not row or not verify_password(body.password, row["password_hash"]):
+    if not row or not await asyncio.to_thread(verify_password, body.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_access_token(str(row["id"]), row["email"], row["role"])
     return {"token": token, "user": _user_dict(row)}
@@ -138,7 +158,7 @@ async def _find_or_create_oauth_user(
             if taken:
                 username = f"{raw_base[:22]}_{secrets.token_hex(3)}"
 
-            pw_hash = hash_password(secrets.token_urlsafe(32))
+            pw_hash = await asyncio.to_thread(hash_password, secrets.token_urlsafe(32))
             row = await conn.fetchrow(
                 """
                 INSERT INTO users (username, email, password_hash, role, first_name, last_name, avatar_url, onboarding_completed)
@@ -163,30 +183,30 @@ async def oauth_google(body: GoogleOAuthBody):
         raise HTTPException(status_code=503, detail="Direct Google OAuth is not configured on this server")
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            token_resp = await client.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": body.code,
-                    "client_id": settings.google_client_id,
-                    "client_secret": settings.google_client_secret,
-                    "redirect_uri": body.redirect_uri,
-                    "grant_type": "authorization_code",
-                },
-            )
-            if token_resp.status_code != 200:
-                raise HTTPException(status_code=401, detail="Google sign-in code is invalid or expired")
-            access_token = token_resp.json().get("access_token")
-            if not access_token:
-                raise HTTPException(status_code=401, detail="Google did not return an access token")
+        client = _get_oauth_client()
+        token_resp = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": body.code,
+                "client_id": settings.google_client_id,
+                "client_secret": settings.google_client_secret,
+                "redirect_uri": body.redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="Google sign-in code is invalid or expired")
+        access_token = token_resp.json().get("access_token")
+        if not access_token:
+            raise HTTPException(status_code=401, detail="Google did not return an access token")
 
-            info_resp = await client.get(
-                "https://www.googleapis.com/oauth2/v3/userinfo",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-            if info_resp.status_code != 200:
-                raise HTTPException(status_code=401, detail="Failed to fetch Google user profile")
-            info = info_resp.json()
+        info_resp = await client.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if info_resp.status_code != 200:
+            raise HTTPException(status_code=401, detail="Failed to fetch Google user profile")
+        info = info_resp.json()
     except HTTPException:
         raise
     except Exception:
@@ -214,14 +234,14 @@ async def oauth_supabase(body: SupabaseOAuthBody):
         raise HTTPException(status_code=503, detail="OAuth is not configured on this server")
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(
-                f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
-                headers={
-                    "Authorization": f"Bearer {body.access_token}",
-                    "apikey": settings.supabase_publishable_key,
-                },
-            )
+        client = _get_oauth_client()
+        resp = await client.get(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+            headers={
+                "Authorization": f"Bearer {body.access_token}",
+                "apikey": settings.supabase_publishable_key,
+            },
+        )
     except Exception:
         raise HTTPException(status_code=502, detail="Could not verify sign-in with Supabase")
 
@@ -292,6 +312,7 @@ async def complete_onboarding(body: OnboardingBody, current_user: dict = Depends
                 "UPDATE users SET onboarding_completed = TRUE, updated_at = now() WHERE id = $1::uuid",
                 uid,
             )
-            await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"home_v3:{uid}:%")
-    catalog_cache.delete(f"home_v3:{uid}:all")
+            await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"{HOME_CACHE_PREFIX}:{uid}:%")
+    catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
+    catalog_cache.delete(f"tastes:{uid}")
     return {"success": True}

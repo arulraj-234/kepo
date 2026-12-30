@@ -18,13 +18,13 @@ import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../shared/api';
 import { NowPlayingModal } from './NowPlayingModal';
-import { usePlayer } from './PlayerContext';
+import { usePlaybackTime, usePlayer } from './PlayerContext';
 
 export function BottomPlayer() {
+  const currentTime = usePlaybackTime();
   const {
     currentTrack,
     isPlaying,
-    currentTime,
     duration,
     volume,
     queue,

@@ -1,7 +1,9 @@
 import json
+import uuid
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
 from app.core.db import get_pool
 from app.core.security import get_current_user
 from app.schemas.media import SourceType
@@ -29,6 +31,13 @@ class UpdatePlaylistBody(BaseModel):
 
 def _decode_json(val: Any) -> dict[str, Any]:
     return val if isinstance(val, dict) else json.loads(val or "{}")
+
+
+def _validate_uuid(value: str, detail: str = "Playlist not found") -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=404, detail=detail)
 
 
 def _require_pool():
@@ -102,6 +111,8 @@ async def toggle_follow(body: ExternalItemBody, current_user: dict = Depends(get
             uid, body.source, body.external_id,
         )
         if deleted.endswith("1"):
+            catalog_cache.delete(f"tastes:{uid}")
+            catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
             return {"following": False}
         await conn.execute(
             """
@@ -111,6 +122,8 @@ async def toggle_follow(body: ExternalItemBody, current_user: dict = Depends(get
             """,
             uid, body.source, body.external_id, json.dumps(body.snapshot),
         )
+    catalog_cache.delete(f"tastes:{uid}")
+    catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
     return {"following": True}
 
 
@@ -183,6 +196,7 @@ async def create_playlist(body: CreatePlaylistBody, current_user: dict = Depends
 
 @router.get("/playlists/{playlist_id}")
 async def get_user_playlist(playlist_id: str, current_user: dict = Depends(get_current_user)):
+    playlist_id = _validate_uuid(playlist_id)
     pool = _require_pool()
     async with pool.acquire() as conn:
         pl = await conn.fetchrow(
@@ -215,28 +229,31 @@ async def get_user_playlist(playlist_id: str, current_user: dict = Depends(get_c
 
 @router.post("/playlists/{playlist_id}/tracks")
 async def add_track_to_playlist(playlist_id: str, body: ExternalItemBody, current_user: dict = Depends(get_current_user)):
+    playlist_id = _validate_uuid(playlist_id)
     pool = _require_pool()
     async with pool.acquire() as conn:
-        pl = await conn.fetchrow("SELECT user_id FROM playlists WHERE id = $1::uuid", playlist_id)
-        if not pl or str(pl["user_id"]) != current_user["sub"]:
-            raise HTTPException(status_code=404, detail="Playlist not found")
-        next_pos = await conn.fetchval(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = $1::uuid",
-            playlist_id,
-        )
-        await conn.execute(
-            """
-            INSERT INTO playlist_tracks (playlist_id, source, external_id, position, snapshot)
-            VALUES ($1::uuid, $2, $3, $4, $5::jsonb)
-            ON CONFLICT DO NOTHING
-            """,
-            playlist_id, body.source, body.external_id, next_pos, json.dumps(body.snapshot),
-        )
+        async with conn.transaction():
+            pl = await conn.fetchrow("SELECT user_id FROM playlists WHERE id = $1::uuid FOR UPDATE", playlist_id)
+            if not pl or str(pl["user_id"]) != current_user["sub"]:
+                raise HTTPException(status_code=404, detail="Playlist not found")
+            next_pos = await conn.fetchval(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = $1::uuid",
+                playlist_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO playlist_tracks (playlist_id, source, external_id, position, snapshot)
+                VALUES ($1::uuid, $2, $3, $4, $5::jsonb)
+                ON CONFLICT DO NOTHING
+                """,
+                playlist_id, body.source, body.external_id, next_pos, json.dumps(body.snapshot),
+            )
     return {"added": True}
 
 
 @router.patch("/playlists/{playlist_id}")
 async def update_user_playlist(playlist_id: str, body: UpdatePlaylistBody, current_user: dict = Depends(get_current_user)):
+    playlist_id = _validate_uuid(playlist_id)
     pool = _require_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
@@ -264,6 +281,7 @@ async def update_user_playlist(playlist_id: str, body: UpdatePlaylistBody, curre
 
 @router.delete("/playlists/{playlist_id}")
 async def delete_user_playlist(playlist_id: str, current_user: dict = Depends(get_current_user)):
+    playlist_id = _validate_uuid(playlist_id)
     pool = _require_pool()
     async with pool.acquire() as conn:
         res = await conn.execute(
@@ -282,6 +300,7 @@ async def remove_track_from_playlist(
     external_id: str,
     current_user: dict = Depends(get_current_user),
 ):
+    playlist_id = _validate_uuid(playlist_id)
     pool = _require_pool()
     async with pool.acquire() as conn:
         pl = await conn.fetchrow("SELECT user_id FROM playlists WHERE id = $1::uuid", playlist_id)

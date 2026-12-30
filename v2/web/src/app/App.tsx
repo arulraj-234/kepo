@@ -1,19 +1,56 @@
-import { useEffect } from 'react';
+import { Component, Suspense, lazy, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { Home, Library, LogIn, LogOut, Search, BarChart3, Shield } from 'lucide-react';
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AdminPage } from '../modules/admin/AdminPage';
-import { AuthCallbackPage, OnboardingPage, RegisterPage } from '../modules/auth/AuthPages';
 import { LandingPage } from '../modules/landing/LandingPage';
-import { AlbumDetailPage, ArtistDetailPage, PlaylistDetailPage } from '../modules/listener/DetailPages';
-import { HomePage } from '../modules/listener/HomePage';
-import { LibraryPage } from '../modules/listener/LibraryPage';
-import { SearchPage } from '../modules/listener/SearchPage';
-import { StatsPage } from '../modules/listener/StatsPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider } from '../modules/player/PlayerContext';
 import { clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import type { User } from '../shared/types';
+
+const AdminPage = lazy(() => import('../modules/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
+const AuthCallbackPage = lazy(() => import('../modules/auth/AuthPages').then((m) => ({ default: m.AuthCallbackPage })));
+const OnboardingPage = lazy(() => import('../modules/auth/AuthPages').then((m) => ({ default: m.OnboardingPage })));
+const RegisterPage = lazy(() => import('../modules/auth/AuthPages').then((m) => ({ default: m.RegisterPage })));
+const AlbumDetailPage = lazy(() => import('../modules/listener/DetailPages').then((m) => ({ default: m.AlbumDetailPage })));
+const ArtistDetailPage = lazy(() => import('../modules/listener/DetailPages').then((m) => ({ default: m.ArtistDetailPage })));
+const PlaylistDetailPage = lazy(() => import('../modules/listener/DetailPages').then((m) => ({ default: m.PlaylistDetailPage })));
+const HomePage = lazy(() => import('../modules/listener/HomePage').then((m) => ({ default: m.HomePage })));
+const LibraryPage = lazy(() => import('../modules/listener/LibraryPage').then((m) => ({ default: m.LibraryPage })));
+const SearchPage = lazy(() => import('../modules/listener/SearchPage').then((m) => ({ default: m.SearchPage })));
+const StatsPage = lazy(() => import('../modules/listener/StatsPage').then((m) => ({ default: m.StatsPage })));
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Unhandled UI error:', error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-brand-dark text-white flex flex-col items-center justify-center p-6 text-center gap-3">
+          <p className="text-lg font-bold">Something went wrong</p>
+          <p className="text-xs text-brand-muted">Please reload the page to continue listening.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-2 px-5 py-2 rounded-full bg-white text-black text-xs font-bold"
+          >
+            Reload
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function RouteFallback() {
+  return <div className="min-h-[40vh] flex items-center justify-center text-xs text-brand-muted">Loading...</div>;
+}
 
 function ShellLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -179,25 +216,29 @@ export function App() {
   }, []);
 
   return (
-    <PlayerProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LandingPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
-          <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="/" element={<RootEntry />} />
-          <Route path="/discover" element={<ShellLayout><HomePage /></ShellLayout>} />
-          <Route path="/search" element={<ShellLayout><SearchPage /></ShellLayout>} />
-          <Route path="/library" element={<ShellLayout><LibraryPage /></ShellLayout>} />
-          <Route path="/stats" element={<ShellLayout><StatsPage /></ShellLayout>} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/library/playlist/:id" element={<ShellLayout><PlaylistDetailPage isLocal /></ShellLayout>} />
-          <Route path="/artist/:id" element={<ShellLayout><ArtistDetailPage /></ShellLayout>} />
-          <Route path="/album/:id" element={<ShellLayout><AlbumDetailPage /></ShellLayout>} />
-          <Route path="/playlist/:id" element={<ShellLayout><PlaylistDetailPage /></ShellLayout>} />
-        </Routes>
-      </BrowserRouter>
-    </PlayerProvider>
+    <AppErrorBoundary>
+      <PlayerProvider>
+        <BrowserRouter>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/login" element={<LandingPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/auth/callback" element={<AuthCallbackPage />} />
+              <Route path="/onboarding" element={<OnboardingPage />} />
+              <Route path="/" element={<RootEntry />} />
+              <Route path="/discover" element={<ShellLayout><HomePage /></ShellLayout>} />
+              <Route path="/search" element={<ShellLayout><SearchPage /></ShellLayout>} />
+              <Route path="/library" element={<ShellLayout><LibraryPage /></ShellLayout>} />
+              <Route path="/stats" element={<ShellLayout><StatsPage /></ShellLayout>} />
+              <Route path="/admin" element={<AdminPage />} />
+              <Route path="/library/playlist/:id" element={<ShellLayout><PlaylistDetailPage isLocal /></ShellLayout>} />
+              <Route path="/artist/:id" element={<ShellLayout><ArtistDetailPage /></ShellLayout>} />
+              <Route path="/album/:id" element={<ShellLayout><AlbumDetailPage /></ShellLayout>} />
+              <Route path="/playlist/:id" element={<ShellLayout><PlaylistDetailPage /></ShellLayout>} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </PlayerProvider>
+    </AppErrorBoundary>
   );
 }

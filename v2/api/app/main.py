@@ -5,8 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.db import close_db_pool, get_pool, init_db_pool
 from app.modules.admin.router import router as admin_router
-from app.modules.auth.router import router as auth_router
-from app.modules.catalog.router import router as catalog_router
+from app.modules.auth.router import close_oauth_client, router as auth_router
+from app.modules.catalog.router import cancel_background_tasks, router as catalog_router
 from app.modules.library.router import router as library_router
 from app.modules.playback.router import router as playback_router
 from app.services.deezer import deezer_client
@@ -15,10 +15,15 @@ from app.services.jiosaavn import saavn_client
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings = get_settings()
+    if settings.environment.lower() != "development" and settings.jwt_secret == "kepo-v2-dev-secret-change-me":
+        print("[SECURITY WARNING] Default JWT_SECRET is in use outside development!")
     await init_db_pool()
     await saavn_client.start()
     await deezer_client.start()
     yield
+    await cancel_background_tasks()
+    await close_oauth_client()
     await deezer_client.close()
     await saavn_client.close()
     await close_db_pool()

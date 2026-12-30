@@ -3,7 +3,7 @@ import json
 import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from app.core.cache import catalog_cache
+from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
 from app.core.db import get_pool
 from app.core.security import get_optional_user
 from app.schemas.media import AlbumDetail, ArtistDetail, HomeFeed, PlaylistDetail, Track
@@ -19,12 +19,51 @@ from app.services.jiosaavn import (
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
+# Track background SWR tasks & deduplicate concurrent refreshes for the same cache key
+_bg_tasks: set[asyncio.Task[HomeFeed]] = set()
+_inflight_home: dict[str, asyncio.Task[HomeFeed]] = {}
+
+
+def _schedule_home_refresh(uid: str | None, cache_key: str, mood: str | None = None) -> asyncio.Task[HomeFeed]:
+    existing = _inflight_home.get(cache_key)
+    if existing and not existing.done():
+        return existing
+
+    async def _runner() -> HomeFeed:
+        try:
+            return await _refresh_home_cache(uid, cache_key, mood)
+        finally:
+            if _inflight_home.get(cache_key) is task:
+                _inflight_home.pop(cache_key, None)
+
+    task = asyncio.create_task(_runner())
+    _inflight_home[cache_key] = task
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return task
+
+
+async def cancel_background_tasks() -> None:
+    if not _bg_tasks:
+        return
+    pending = [t for t in list(_bg_tasks) if not t.done()]
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    _bg_tasks.clear()
+    _inflight_home.clear()
+
 
 async def _load_user_tastes(
     user_id: str | None,
 ) -> tuple[list[str], list[str], list[str], list[dict[str, str]], str]:
     if not user_id:
         return [], [], [], [], "high"
+    tastes_key = f"tastes:{user_id}"
+    cached = catalog_cache.get(tastes_key)
+    if cached is not None:
+        return cached
     pool = get_pool()
     if not pool:
         return [], [], [], [], "high"
@@ -71,7 +110,9 @@ async def _load_user_tastes(
             seed_tracks.append({"id": st["external_id"], "title": st["title"] or "", "artist": primary_artist})
 
     quality = u["streaming_quality"] if u else "high"
-    return genres, artists, languages, seed_tracks, quality
+    result = (genres, artists, languages, seed_tracks, quality)
+    catalog_cache.set(tastes_key, result, ttl_seconds=120, stale_seconds=300)
+    return result
 
 
 async def _load_originals(limit: int = 12) -> list[Track]:
@@ -152,6 +193,7 @@ MOOD_PLAYLIST_MAP: dict[str, str] = {
     "sad": "Heartbreak Hindi",
     "happy": "Feel Good Bollywood",
     "drive": "Road Trip Hindi",
+    "acoustic": "Acoustic Hits",
 }
 
 
@@ -162,14 +204,14 @@ async def get_home(
 ):
     uid = current_user["sub"] if current_user else None
     mood_key = (mood or "").strip().lower()
-    cache_key = f"home_v6:{uid or 'guest'}:{mood_key or 'all'}"
+    cache_key = f"{HOME_CACHE_PREFIX}:{uid or 'guest'}:{mood_key or 'all'}"
 
     # 1. Fast in-memory check (SWR)
     mem_entry = catalog_cache.get_entry(cache_key)
     if mem_entry is not None:
         feed, is_fresh = mem_entry
         if not is_fresh:
-            asyncio.create_task(_refresh_home_cache(uid, cache_key, mood_key or None))
+            _schedule_home_refresh(uid, cache_key, mood_key or None)
         return feed
 
     # 2. Persistent Supabase cache check (survives deploys/restarts)
@@ -187,11 +229,11 @@ async def get_home(
             if healthy:
                 catalog_cache.set(cache_key, feed, ttl_seconds=1800 if row["is_fresh"] else 1)
                 if not row["is_fresh"]:
-                    asyncio.create_task(_refresh_home_cache(uid, cache_key, mood_key or None))
+                    _schedule_home_refresh(uid, cache_key, mood_key or None)
                 return feed
 
-    # 3. Cold build (parallel Deezer + JioSaavn + Kepo Originals)
-    return await _refresh_home_cache(uid, cache_key, mood_key or None)
+    # 3. Cold build (singleflight coalesced so concurrent cold hits don't stampede upstream)
+    return await _schedule_home_refresh(uid, cache_key, mood_key or None)
 
 
 def _dedup_by_key(items: list, key_fn):
@@ -229,13 +271,12 @@ async def _filter_playable_playlists(playlists: list, quality: str = "high", max
 
 async def _build_artist_mix(name: str, quality: str):
     """Return (ArtistSummary|None, playable 320kbps tracks, authentic albums) strictly from JioSaavn."""
-    js_matches, dz_matches = await asyncio.gather(
-        saavn_client.search_artists(name, limit=1),
-        deezer_client.search_artists(name, limit=1),
-    )
+    js_matches = await saavn_client.search_artists(name, limit=1)
     artist = js_matches[0] if js_matches else None
-    if artist and not artist.image and dz_matches and dz_matches[0].image:
-        artist = artist.model_copy(update={"image": dz_matches[0].image})
+    if artist and not artist.image:
+        dz_matches = await deezer_client.search_artists(name, limit=1)
+        if dz_matches and dz_matches[0].image:
+            artist = artist.model_copy(update={"image": dz_matches[0].image})
 
     name_l = name.strip().lower()
     tracks: list[Track] = []
@@ -284,8 +325,8 @@ async def _build_genre_mix(genre: str, quality: str):
     g_key = genre.strip().lower()
     _source, query = GENRE_SEARCH_MAP.get(g_key, ("jiosaavn", f"Best Of {genre}"))
     allow_lofi = "lofi" in g_key or "lo-fi" in g_key
-    pls = await saavn_client.search_playlists(query, limit=8)
-    valid_pls, raw_tracks = await _filter_playable_playlists(pls, quality=quality, max_check=5)
+    pls = await saavn_client.search_playlists(query, limit=6)
+    valid_pls, raw_tracks = await _filter_playable_playlists(pls, quality=quality, max_check=3)
     clean_tracks = [
         t for t in raw_tracks
         if t.audio_url and (allow_lofi or not _is_noisy_track(t, query))
@@ -381,7 +422,7 @@ async def _refresh_home_cache(uid: str | None, cache_key: str, mood: str | None 
 
         # Verify base playlists actually have playable songs on JioSaavn
         verified_base_pls, verified_base_pl_tracks = await _filter_playable_playlists(
-            raw_base_playlists, quality=quality, max_check=8
+            raw_base_playlists, quality=quality, max_check=5
         )
 
         featured_artists = []
@@ -499,7 +540,6 @@ async def search(
     preferred_langs: list[str] = []
     if uid:
         genres, artists, languages, _, _ = await _load_user_tastes(uid)
-        from app.services.jiosaavn import infer_languages
         preferred_langs = infer_languages(languages, genres, artists)
 
     if type == "tracks":

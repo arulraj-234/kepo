@@ -7,6 +7,7 @@ and deletes the temporary test user at the end so the database stays clean.
 import asyncio
 import uuid
 import httpx
+from app.core.cache import HOME_CACHE_PREFIX
 from app.core.db import get_pool
 from app.main import app
 
@@ -118,17 +119,31 @@ async def main() -> None:
                 async with pool.acquire() as conn:
                     cached = await conn.fetchval(
                         "SELECT COUNT(*) FROM catalog_cache WHERE cache_key = $1",
-                        f"home_v3:{user_id}:all",
+                        f"{HOME_CACHE_PREFIX}:{user_id}:all",
                     )
                 assert cached == 1, "Expected home feed persisted in catalog_cache!"
-                print("9. Persistent Supabase catalog_cache -> OK")
+                print(f"9. Persistent Supabase catalog_cache ({HOME_CACHE_PREFIX}) -> OK")
+
+                # 10. Invalid playlist UUID returns 404 (not 500)
+                r = await client.get("/v2/library/playlists/not-a-uuid", headers=headers)
+                assert r.status_code == 404, r.text
+                print("10. Invalid playlist UUID -> 404 OK")
+
+                # 11. Admin stats & roadmap protected from non-admin
+                r = await client.get("/api/admin/stats", headers=headers)
+                assert r.status_code == 403, r.text
+                r = await client.get("/api/stats/platform", headers=headers)
+                assert r.status_code == 403, r.text
+                r = await client.get("/api/admin/roadmap", headers=headers)
+                assert r.status_code == 403, r.text
+                print("11. Admin stats & roadmap auth guard -> 403 OK")
 
             finally:
                 # Cleanup temporary user (ON DELETE CASCADE clears all child rows)
                 if user_id:
                     async with pool.acquire() as conn:
                         await conn.execute("DELETE FROM users WHERE id = $1::uuid", user_id)
-                        await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"home_v3:{user_id}:%")
+                        await conn.execute("DELETE FROM catalog_cache WHERE cache_key LIKE $1", f"{HOME_CACHE_PREFIX}:{user_id}:%")
                     print("Cleanup: temporary smoke user removed")
 
     print("DB_SMOKE_TEST_PASSED")

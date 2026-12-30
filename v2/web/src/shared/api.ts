@@ -62,10 +62,34 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   const isJson = res.headers.get('content-type')?.includes('application/json');
-  const data = isJson ? await res.json() : null;
+  let data: any = null;
+  if (isJson) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  }
 
   if (!res.ok) {
-    const msg = (data && (data.detail || data.error)) || `Request failed (${res.status})`;
+    if (res.status === 401 && token && !path.startsWith('/v2/auth/login') && !path.startsWith('/v2/auth/register')) {
+      clearAuthSession();
+    }
+    let msg = `Request failed (${res.status})`;
+    if (data) {
+      if (typeof data.detail === 'string' && data.detail) {
+        msg = data.detail;
+      } else if (Array.isArray(data.detail) && data.detail.length > 0) {
+        msg = data.detail
+          .map((item: { msg?: string; loc?: (string | number)[] }) => {
+            const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+            return field ? `${field}: ${item.msg || 'invalid value'}` : item.msg || 'Invalid input';
+          })
+          .join('; ');
+      } else if (typeof data.error === 'string' && data.error) {
+        msg = data.error;
+      }
+    }
     throw new ApiError(msg, res.status);
   }
   return data as T;

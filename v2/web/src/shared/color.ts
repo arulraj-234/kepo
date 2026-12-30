@@ -1,14 +1,14 @@
 /**
  * Extracts a restrained, dark-UI-harmonized RGB triplet ("r, g, b") from cover art
- * for ambient background halos only (UI controls stay anchored to Kepo's 60-30-10 Amber palette).
+ * for ambient background halos only (UI stays anchored to Kepo's Monochrome White palette).
  */
 
 const HARMONIZED_FALLBACKS: [number, number, number][] = [
-  [245, 158, 11], // Warm Amber (Kepo signature)
-  [217, 119, 6],  // Deep Ochre
-  [16, 185, 129], // Signal Emerald
-  [225, 29, 72],  // Deep Crimson
-  [59, 130, 246], // Cobalt
+  [244, 244, 245], // Monochrome White (Kepo listener default)
+  [212, 212, 216], // Soft Silver
+  [161, 161, 170], // Cool Zinc
+  [225, 29, 72],   // Subtle Crimson
+  [148, 163, 184], // Slate
 ];
 
 function hashSeed(seed: string): number {
@@ -72,9 +72,9 @@ export async function extractCoverAccent(imageUrl: string, seed: string): Promis
           return;
         }
 
-        const r = Math.round((rSum / weightSum) * 0.8 + 245 * 0.2);
-        const g = Math.round((gSum / weightSum) * 0.8 + 158 * 0.2);
-        const b = Math.round((bSum / weightSum) * 0.8 + 11 * 0.2);
+        const r = Math.round((rSum / weightSum) * 0.75 + 244 * 0.25);
+        const g = Math.round((gSum / weightSum) * 0.75 + 244 * 0.25);
+        const b = Math.round((bSum / weightSum) * 0.75 + 245 * 0.25);
         resolve(`${r}, ${g}, ${b}`);
       } catch {
         resolve(fallbackAccent(seed));

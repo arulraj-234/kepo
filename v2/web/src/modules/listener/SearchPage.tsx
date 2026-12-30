@@ -275,9 +275,9 @@ export function SearchPage() {
                   <div className="space-y-1">
                     {tracks.slice(0, 4).map((track) => (
                       <TrackRow
-                        key={track.id}
+                        key={`${track.source}:${track.id}`}
                         track={track}
-                        isActive={currentTrack?.id === track.id}
+                        isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                         isPlaying={isPlaying}
                         isLiked={likedIds.has(`${track.source}:${track.id}`)}
                         onPlay={() => playTrack(track, tracks)}
@@ -296,10 +296,10 @@ export function SearchPage() {
               <h2 className="text-lg font-bold">Tracks</h2>
               {tracks.map((track, idx) => (
                 <TrackRow
-                  key={track.id}
+                  key={`${track.source}:${track.id}`}
                   track={track}
                   index={idx}
-                  isActive={currentTrack?.id === track.id}
+                  isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                   isPlaying={isPlaying}
                   isLiked={likedIds.has(`${track.source}:${track.id}`)}
                   onPlay={() => playTrack(track, tracks)}

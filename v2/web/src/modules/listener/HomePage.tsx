@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiRequest, getToken } from '../../shared/api';
+import { apiRequest, getStoredUser, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { SpotlightCard } from '../../shared/components/Effects';
 import { EmptyState, ErrorState, ShelfSkeleton } from '../../shared/components/StateViews';
@@ -28,14 +28,8 @@ function getGreeting(): string {
 }
 
 function getStoredFirstName(): string {
-  try {
-    const raw = localStorage.getItem('kepo_user');
-    if (!raw) return '';
-    const u = JSON.parse(raw) as Partial<User>;
-    return u.first_name?.trim() || u.username?.trim() || '';
-  } catch {
-    return '';
-  }
+  const u = getStoredUser<Partial<User>>();
+  return u?.first_name?.trim() || u?.username?.trim() || '';
 }
 
 export function HomePage() {

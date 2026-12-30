@@ -61,16 +61,16 @@ export function AdminPage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const [s, h, p] = await Promise.all([
-        adminFetch<any>('/api/admin/stats'),
+      const [h, p] = await Promise.all([
         adminFetch<any>('/api/health'),
         adminFetch<any>('/api/stats/platform').catch(() => null),
       ]);
+      const fallback = p ? null : await adminFetch<any>('/api/admin/stats');
       setError('');
       setStats({
-        users: Number(s?.users) || 0,
-        songs: Number(s?.songs) || 0,
-        streams: Number(s?.streams) || 0,
+        users: Number(p?.stats?.total_users ?? fallback?.users) || 0,
+        songs: Number(p?.stats?.total_songs ?? fallback?.songs) || 0,
+        streams: Number(p?.stats?.total_streams ?? fallback?.streams) || 0,
         db: h?.database === 'connected' ? 'Connected' : 'Disconnected',
       });
       setPlatform(p);
@@ -350,7 +350,14 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
                 <td className="px-5 py-3 text-right space-x-1">
                   <button
                     type="button"
-                    onClick={async () => setDetail(await adminFetch<any>(`/api/admin/users/${u.user_id}/details`))}
+                    onClick={async () => {
+                      try {
+                        setDetail(await adminFetch<any>(`/api/admin/users/${u.user_id}/details`));
+                        setErr('');
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Failed to load user details');
+                      }
+                    }}
                     className="p-1.5 text-white/50 hover:text-white cursor-pointer"
                   >
                     <Eye className="w-4 h-4" />
@@ -359,8 +366,12 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
                     type="button"
                     onClick={async () => {
                       if (!window.confirm(`Delete ${u.username}?`)) return;
-                      await adminFetch(`/api/admin/users/${u.user_id}`, { method: 'DELETE' });
-                      load();
+                      try {
+                        await adminFetch(`/api/admin/users/${u.user_id}`, { method: 'DELETE' });
+                        load();
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Failed to delete user');
+                      }
                     }}
                     className="p-1.5 text-white/45 hover:text-[#ff3b3f] cursor-pointer"
                   >
@@ -408,69 +419,89 @@ function UsersSection({ refreshTick }: { refreshTick: number }) {
 
 function SongsSection({ refreshTick }: { refreshTick: number }) {
   const [songs, setSongs] = useState<any[]>([]);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const res = await adminFetch<{ songs: any[] }>('/api/songs');
-    setSongs(res.songs || []);
+    try {
+      const res = await adminFetch<{ songs: any[] }>('/api/songs');
+      setSongs(res.songs || []);
+      setErr('');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load songs');
+    }
   }, []);
   useEffect(() => {
-    load().catch(() => {});
+    load();
   }, [load, refreshTick]);
 
   return (
-    <div className="bg-[#111113] border border-white/[0.08] overflow-x-auto">
-      <table className="w-full text-left text-xs whitespace-nowrap">
-        <thead>
-          <tr className="border-b border-white/[0.08] font-mono text-[10px] uppercase text-white/40 bg-[#0e0e11]">
-            <th className="px-5 py-3">Title</th>
-            <th className="px-5 py-3">Artist</th>
-            <th className="px-5 py-3">Genre</th>
-            <th className="px-5 py-3">Plays</th>
-            <th className="px-5 py-3 text-right">Delete</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-white/[0.06]">
-          {songs.map((s) => (
-            <tr key={s.song_id} className="hover:bg-white/[0.02]">
-              <td className="px-5 py-3 font-semibold">{s.title}</td>
-              <td className="px-5 py-3 text-white/65">{s.artist_name || '—'}</td>
-              <td className="px-5 py-3 font-mono text-white/50">{s.genre || '—'}</td>
-              <td className="px-5 py-3 font-mono">{s.play_count || 0}</td>
-              <td className="px-5 py-3 text-right">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!window.confirm(`Delete "${s.title}"?`)) return;
-                    await adminFetch(`/api/songs/${s.song_id}`, { method: 'DELETE' });
-                    load();
-                  }}
-                  className="p-1.5 text-white/45 hover:text-[#ff3b3f] cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </td>
+    <div className="space-y-3">
+      {err && <p className="font-mono text-xs text-[#ff5c60]">{err}</p>}
+      <div className="bg-[#111113] border border-white/[0.08] overflow-x-auto">
+        <table className="w-full text-left text-xs whitespace-nowrap">
+          <thead>
+            <tr className="border-b border-white/[0.08] font-mono text-[10px] uppercase text-white/40 bg-[#0e0e11]">
+              <th className="px-5 py-3">Title</th>
+              <th className="px-5 py-3">Artist</th>
+              <th className="px-5 py-3">Genre</th>
+              <th className="px-5 py-3">Plays</th>
+              <th className="px-5 py-3 text-right">Delete</th>
             </tr>
-          ))}
-          {songs.length === 0 && (
-            <tr><td colSpan={5} className="p-10 text-center font-mono text-xs text-white/35">No songs uploaded yet.</td></tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-white/[0.06]">
+            {songs.map((s) => (
+              <tr key={s.song_id} className="hover:bg-white/[0.02]">
+                <td className="px-5 py-3 font-semibold">{s.title}</td>
+                <td className="px-5 py-3 text-white/65">{s.artist_name || '—'}</td>
+                <td className="px-5 py-3 font-mono text-white/50">{s.genre || '—'}</td>
+                <td className="px-5 py-3 font-mono">{s.play_count || 0}</td>
+                <td className="px-5 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!window.confirm(`Delete "${s.title}"?`)) return;
+                      try {
+                        await adminFetch(`/api/songs/${s.song_id}`, { method: 'DELETE' });
+                        load();
+                      } catch (e) {
+                        setErr(e instanceof Error ? e.message : 'Failed to delete song');
+                      }
+                    }}
+                    className="p-1.5 text-white/45 hover:text-[#ff3b3f] cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {songs.length === 0 && (
+              <tr><td colSpan={5} className="p-10 text-center font-mono text-xs text-white/35">No songs uploaded yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
 function IssuesSection({ refreshTick }: { refreshTick: number }) {
   const [issues, setIssues] = useState<any[]>([]);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const res = await adminFetch<{ issues: any[] }>('/api/issues/');
-    setIssues(res.issues || []);
+    try {
+      const res = await adminFetch<{ issues: any[] }>('/api/issues/');
+      setIssues(res.issues || []);
+      setErr('');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load issues');
+    }
   }, []);
   useEffect(() => {
-    load().catch(() => {});
+    load();
   }, [load, refreshTick]);
 
   return (
     <div className="space-y-3">
+      {err && <p className="font-mono text-xs text-[#ff5c60]">{err}</p>}
       {issues.map((i) => (
         <div key={i.issue_id} className="bg-[#111113] border border-white/[0.08] p-4 flex items-start justify-between gap-4">
           <div>
@@ -481,11 +512,15 @@ function IssuesSection({ refreshTick }: { refreshTick: number }) {
           <button
             type="button"
             onClick={async () => {
-              await adminFetch(`/api/issues/${i.issue_id}/resolve`, {
-                method: 'PUT',
-                body: JSON.stringify({ status: i.status === 'open' ? 'resolved' : 'open' }),
-              });
-              load();
+              try {
+                await adminFetch(`/api/issues/${i.issue_id}/resolve`, {
+                  method: 'PUT',
+                  body: JSON.stringify({ status: i.status === 'open' ? 'resolved' : 'open' }),
+                });
+                load();
+              } catch (e) {
+                setErr(e instanceof Error ? e.message : 'Failed to update issue');
+              }
             }}
             className="px-3 py-1.5 border border-white/25 font-mono text-[10px] uppercase cursor-pointer"
           >
@@ -506,27 +541,38 @@ function RoadmapSection({ refreshTick }: { refreshTick: number }) {
   const [items, setItems] = useState<any[]>([]);
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const res = await adminFetch<{ features: any[] }>('/api/admin/roadmap');
-    setItems(res.features || []);
+    try {
+      const res = await adminFetch<{ features: any[] }>('/api/admin/roadmap');
+      setItems(res.features || []);
+      setErr('');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load roadmap');
+    }
   }, []);
   useEffect(() => {
-    load().catch(() => {});
+    load();
   }, [load, refreshTick]);
 
   return (
     <div className="space-y-4">
+      {err && <p className="font-mono text-xs text-[#ff5c60]">{err}</p>}
       <form
         onSubmit={async (e) => {
           e.preventDefault();
           if (!title.trim()) return;
-          await adminFetch('/api/admin/roadmap', {
-            method: 'POST',
-            body: JSON.stringify({ title: title.trim(), description: desc.trim(), status: 'planned' }),
-          });
-          setTitle('');
-          setDesc('');
-          load();
+          try {
+            await adminFetch('/api/admin/roadmap', {
+              method: 'POST',
+              body: JSON.stringify({ title: title.trim(), description: desc.trim(), status: 'planned' }),
+            });
+            setTitle('');
+            setDesc('');
+            load();
+          } catch (e2) {
+            setErr(e2 instanceof Error ? e2.message : 'Failed to add roadmap item');
+          }
         }}
         className="bg-[#111113] border border-white/[0.08] p-4 flex flex-col sm:flex-row gap-2"
       >
@@ -544,8 +590,12 @@ function RoadmapSection({ refreshTick }: { refreshTick: number }) {
               <button
                 type="button"
                 onClick={async () => {
-                  await adminFetch(`/api/admin/roadmap/${f.feature_id}`, { method: 'DELETE' });
-                  load();
+                  try {
+                    await adminFetch(`/api/admin/roadmap/${f.feature_id}`, { method: 'DELETE' });
+                    load();
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : 'Failed to delete roadmap item');
+                  }
                 }}
                 className="text-white/40 hover:text-[#ff3b3f] cursor-pointer"
               >

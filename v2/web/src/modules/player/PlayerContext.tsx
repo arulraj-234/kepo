@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getToken } from '../../shared/api';
 import { extractCoverAccent } from '../../shared/color';
 import type { Track } from '../../shared/types';
@@ -8,7 +8,6 @@ export type RepeatMode = 'off' | 'all' | 'one';
 interface PlayerContextValue {
   currentTrack: Track | null;
   isPlaying: boolean;
-  currentTime: number;
   duration: number;
   volume: number;
   queue: Track[];
@@ -45,6 +44,7 @@ interface PlayerContextValue {
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlaybackTimeContext = createContext<number>(0);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -194,12 +194,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [currentTrack]);
 
-  // Load liked IDs when logged in
+  // Load/clear liked IDs on mount and whenever auth state changes
   useEffect(() => {
-    if (!getToken()) return;
-    apiRequest<{ tracks: Track[] }>('/v2/library/likes')
-      .then((res) => setLikedIds(new Set(res.tracks.map(trackKey))))
-      .catch(() => {});
+    const syncLikes = () => {
+      if (!getToken()) {
+        setLikedIds(new Set());
+        return;
+      }
+      apiRequest<{ tracks: Track[] }>('/v2/library/likes')
+        .then((res) => setLikedIds(new Set(res.tracks.map(trackKey))))
+        .catch(() => {});
+    };
+    syncLikes();
+    window.addEventListener('kepo-auth-change', syncLikes);
+    window.addEventListener('storage', syncLikes);
+    return () => {
+      window.removeEventListener('kepo-auth-change', syncLikes);
+      window.removeEventListener('storage', syncLikes);
+    };
   }, []);
 
   // Sleep timer tick
@@ -664,10 +676,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         togglePlay();
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
-        seek(Math.min(duration || 0, currentTime + 10));
+        const now = audioRef.current?.currentTime || 0;
+        seek(Math.min(duration || 0, now + 10));
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
-        seek(Math.max(0, currentTime - 10));
+        const now = audioRef.current?.currentTime || 0;
+        seek(Math.max(0, now - 10));
       } else if (e.key.toLowerCase() === 'n') {
         void playNext();
       } else if (e.key.toLowerCase() === 'p') {
@@ -678,7 +692,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentTrack, currentTime, duration, volume, togglePlay, seek, playNext, playPrev, setVolume]);
+  }, [currentTrack, duration, volume, togglePlay, seek, playNext, playPrev, setVolume]);
 
   const toggleLike = useCallback(
     async (track: Track) => {
@@ -714,48 +728,87 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [likedIds],
   );
 
+  const value = useMemo<PlayerContextValue>(
+    () => ({
+      currentTrack,
+      isPlaying,
+      duration,
+      volume,
+      queue,
+      queueIndex,
+      likedIds,
+      isQueueOpen,
+      isNowPlayingOpen,
+      shuffle,
+      repeatMode,
+      autoplay,
+      sleepMinutesLeft,
+      playbackError,
+      isBuffering,
+      resolvedTrackId,
+      audioQuality,
+      playTrack,
+      addToQueue,
+      playNextInQueue,
+      removeFromQueue,
+      clearQueue,
+      playFromQueue,
+      toggleQueue,
+      setIsNowPlayingOpen,
+      toggleShuffle,
+      cycleRepeat,
+      toggleAutoplay,
+      setSleepTimer,
+      togglePlay,
+      playNext,
+      playPrev,
+      seek,
+      setVolume,
+      toggleLike,
+    }),
+    [
+      currentTrack,
+      isPlaying,
+      duration,
+      volume,
+      queue,
+      queueIndex,
+      likedIds,
+      isQueueOpen,
+      isNowPlayingOpen,
+      shuffle,
+      repeatMode,
+      autoplay,
+      sleepMinutesLeft,
+      playbackError,
+      isBuffering,
+      resolvedTrackId,
+      audioQuality,
+      playTrack,
+      addToQueue,
+      playNextInQueue,
+      removeFromQueue,
+      clearQueue,
+      playFromQueue,
+      toggleQueue,
+      toggleShuffle,
+      cycleRepeat,
+      toggleAutoplay,
+      setSleepTimer,
+      togglePlay,
+      playNext,
+      playPrev,
+      seek,
+      setVolume,
+      toggleLike,
+    ],
+  );
+
   return (
-    <PlayerContext.Provider
-      value={{
-        currentTrack,
-        isPlaying,
-        currentTime,
-        duration,
-        volume,
-        queue,
-        queueIndex,
-        likedIds,
-        isQueueOpen,
-        isNowPlayingOpen,
-        shuffle,
-        repeatMode,
-        autoplay,
-        sleepMinutesLeft,
-        playbackError,
-        isBuffering,
-        resolvedTrackId,
-        audioQuality,
-        playTrack,
-        addToQueue,
-        playNextInQueue,
-        removeFromQueue,
-        clearQueue,
-        playFromQueue,
-        toggleQueue,
-        setIsNowPlayingOpen,
-        toggleShuffle,
-        cycleRepeat,
-        toggleAutoplay,
-        setSleepTimer,
-        togglePlay,
-        playNext,
-        playPrev,
-        seek,
-        setVolume,
-        toggleLike,
-      }}
-    >
-      {children}
+    <PlayerContext.Provider value={value}>
+      <PlaybackTimeContext.Provider value={currentTime}>
+        {children}
+      </PlaybackTimeContext.Provider>
     </PlayerContext.Provider>
   );
 }
@@ -764,4 +817,8 @@ export function usePlayer() {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used inside PlayerProvider');
   return ctx;
+}
+
+export function usePlaybackTime() {
+  return useContext(PlaybackTimeContext);
 }

@@ -1,5 +1,16 @@
 apply plugin: 'com.android.application'
 
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+def releaseStorePath = keystoreProps.getProperty("storeFile") ?: System.getenv("KEPO_KEYSTORE_PATH")
+def releaseStorePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("KEPO_KEYSTORE_PASSWORD")
+def releaseKeyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("KEPO_KEY_ALIAS")
+def releaseKeyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("KEPO_KEY_PASSWORD")
+def hasReleaseSigning = releaseStorePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
 android {
     namespace "com.wave.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -17,11 +28,13 @@ android {
         }
     }
     signingConfigs {
-        release {
-            storeFile file("../wave-release-key.jks")
-            storePassword "wave2024"
-            keyAlias "wave"
-            keyPassword "wave2024"
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
         }
     }
     flavorDimensions "edition"
@@ -37,7 +50,9 @@ android {
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 import html
 import math
 import re
@@ -14,8 +13,6 @@ from app.schemas.media import (
     ArtistDetail,
     ArtistRef,
     ArtistSummary,
-    HomeFeed,
-    HomeMix,
     PlaylistDetail,
     PlaylistSummary,
     Track,
@@ -565,139 +562,6 @@ class JioSaavnClient:
             song_count=_safe_int(raw.get("songCount"), len(tracks)),
             fan_count=_safe_int(raw.get("fanCount")),
             tracks=tracks,
-        )
-
-    async def build_home_feed(
-        self,
-        genres: list[str],
-        artists: list[str],
-        languages: list[str] | None = None,
-        seed_tracks: list[dict[str, str]] | None = None,
-        quality: str = "high",
-        mood: str | None = None,
-    ) -> HomeFeed:
-        year = datetime.datetime.now(datetime.timezone.utc).year
-        effective_langs = infer_languages(languages or [], genres, artists)
-        primary_lang = effective_langs[0] if effective_langs else ""
-        lang_prefix = f"{primary_lang} " if primary_lang else ""
-
-        if mood:
-            mood_q = f"{lang_prefix}{mood}".strip()
-            pl_tasks = [self.search_playlists(mood_q, limit=8)]
-            default_artists = ["Billie Eilish", "The Weeknd", "Taylor Swift", "Dua Lipa"] if primary_lang == "english" else ["Arijit Singh", "The Weeknd", "Taylor Swift", "Diljit Dosanjh"]
-            ar_tasks = [self.search_artists(name, limit=1) for name in (artists[:4] or default_artists)]
-            tr_task = self.search_tracks(f"{mood_q} hits", limit=25, quality=quality, preferred_langs=effective_langs)
-            al_task = self.search_albums(f"{lang_prefix}latest albums".strip(), limit=10)
-            mix_specs: list[tuple[str, str, Any]] = [
-                (f"mood_{mood}", f"{mood.title()} Mix", self.search_tracks(f"{mood_q} songs", limit=15, quality=quality, preferred_langs=effective_langs))
-            ]
-        else:
-            playlist_queries = [f"{lang_prefix}{g} hits".strip() for g in genres[:2]] + [
-                f"{lang_prefix}Top Hits {year}".strip(),
-                f"{lang_prefix}Trending Now".strip(),
-            ]
-            trending_query = (
-                f"{lang_prefix}{genres[0]} trending {year}".strip()
-                if genres
-                else f"{lang_prefix}trending songs {year}".strip()
-            )
-            release_query = (
-                f"{lang_prefix}{genres[0]} albums".strip()
-                if genres
-                else f"{lang_prefix}latest albums".strip()
-            )
-            default_artists = ["Billie Eilish", "The Weeknd", "Taylor Swift", "Dua Lipa"] if primary_lang == "english" else ["Arijit Singh", "The Weeknd", "Taylor Swift", "Diljit Dosanjh"]
-            artist_queries = artists[:4] if artists else default_artists
-
-            pl_tasks = [self.search_playlists(q, limit=6) for q in playlist_queries[:3]]
-            ar_tasks = [self.search_artists(name, limit=1) for name in artist_queries]
-            tr_task = self.search_tracks(trending_query, limit=25, quality=quality, preferred_langs=effective_langs)
-            al_task = self.search_albums(release_query, limit=10)
-
-            mix_specs = []
-            if seed_tracks:
-                seed = seed_tracks[0]
-                label = seed.get("artist") or seed.get("title") or "Your Recent Play"
-                mix_specs.append(
-                    (
-                        f"radio_{seed['id']}",
-                        f"Because you listened to {label}",
-                        self.get_song_suggestions(seed["id"], limit=15, quality=quality),
-                    )
-                )
-
-            mix_genres = genres[:2] if genres else (["Pop", "Indie"] if primary_lang == "english" else ["Pop", "Bollywood"])
-            for g in mix_genres:
-                g_lang = GENRE_LANG_HINTS.get(g.strip().lower())
-                q_prefix = f"{g_lang} " if g_lang else lang_prefix
-                mix_specs.append(
-                    (
-                        f"genre_{g.lower()}",
-                        f"Because you like {g.title()}",
-                        self.search_tracks(f"{q_prefix}{g} top hits".strip(), limit=15, quality=quality, preferred_langs=effective_langs),
-                    )
-                )
-
-        results = await asyncio.gather(
-            *pl_tasks,
-            *ar_tasks,
-            tr_task,
-            al_task,
-            *[spec[2] for spec in mix_specs],
-            return_exceptions=True,
-        )
-
-        idx = 0
-        raw_playlists: list[PlaylistSummary] = []
-        for _ in pl_tasks:
-            res = results[idx]
-            idx += 1
-            if isinstance(res, list):
-                raw_playlists.extend(res)
-
-        featured_artists: list[ArtistSummary] = []
-        seen_artists: set[str] = set()
-        for _ in ar_tasks:
-            res = results[idx]
-            idx += 1
-            if isinstance(res, list) and res:
-                a = res[0]
-                if a.id and a.id not in seen_artists:
-                    seen_artists.add(a.id)
-                    featured_artists.append(a)
-
-        raw_trending = results[idx] if isinstance(results[idx], list) else []
-        idx += 1
-        raw_albums = results[idx] if isinstance(results[idx], list) else []
-        idx += 1
-
-        trending_tracks = _filter_by_language(raw_trending, effective_langs, min_keep=8)
-        new_releases = _filter_by_language(raw_albums, effective_langs, min_keep=4)
-
-        mixes: list[HomeMix] = []
-        for key, title, _ in mix_specs:
-            res = results[idx]
-            idx += 1
-            if isinstance(res, list) and res:
-                filtered = _filter_by_language(res, effective_langs, min_keep=5) if key.startswith("genre_") else res
-                mixes.append(HomeMix(key=key, title=title, type="artist" if key.startswith("radio_") else "genre", tracks=filtered[:12]))
-
-        dedup_playlists: list[PlaylistSummary] = []
-        seen_pl: set[str] = set()
-        for pl in raw_playlists:
-            if not pl.id or pl.id in seen_pl or pl.song_count == 0:
-                continue
-            seen_pl.add(pl.id)
-            dedup_playlists.append(pl)
-        dedup_playlists = _filter_by_language(dedup_playlists, effective_langs, min_keep=4)
-        dedup_playlists.sort(key=lambda p: (0 if p.song_count >= 5 else 1, -p.song_count))
-
-        return HomeFeed(
-            featured_artists=featured_artists[:10],
-            featured_playlists=dedup_playlists[:12],
-            trending_tracks=trending_tracks[:20],
-            new_releases=new_releases[:10],
-            mixes=mixes,
         )
 
 

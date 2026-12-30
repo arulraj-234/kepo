@@ -5,9 +5,10 @@ users management, and product roadmap.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import re
-import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,8 +29,59 @@ _SONGS_DIR = _DATA_ROOT / "songs"
 _IMAGES_DIR = _DATA_ROOT / "images"
 _AVATARS_DIR = _DATA_ROOT / "avatars"
 
+_ALLOWED_AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac", ".webm"}
+_ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+_ALLOWED_ROADMAP_STATUSES = {"planned", "in_progress", "completed", "shipped", "cancelled"}
+_MAX_AUDIO_BYTES = 25 * 1024 * 1024
+_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
 for _d in (_SONGS_DIR, _IMAGES_DIR, _AVATARS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+async def _parse_json_body(request: Request) -> dict:
+    try:
+        data = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Expected JSON object")
+    return data
+
+
+async def _save_upload_file(upload: UploadFile, target_dir: Path, allowed_exts: set[str], max_bytes: int, fallback: str) -> str:
+    safe_name = _safe_filename(upload.filename or fallback, fallback)
+    ext = Path(safe_name).suffix.lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail=f"Unsupported file type: {ext or 'unknown'}")
+    filename = f"{uuid.uuid4().hex[:10]}_{safe_name}"
+    dest = target_dir / filename
+    total = 0
+    try:
+        with dest.open("wb") as out:
+            while True:
+                chunk = await upload.read(64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail=f"File exceeds {max_bytes // (1024 * 1024)}MB limit")
+                await asyncio.to_thread(out.write, chunk)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    return filename
+
+
+def _remove_upload_url(url: str | None) -> None:
+    if not url:
+        return
+    if url.startswith("/api/uploads/images/"):
+        (_IMAGES_DIR / os.path.basename(url)).unlink(missing_ok=True)
+    elif url.startswith("/api/uploads/avatars/"):
+        (_AVATARS_DIR / os.path.basename(url)).unlink(missing_ok=True)
+    elif url.startswith("/api/uploads/"):
+        (_SONGS_DIR / os.path.basename(url)).unlink(missing_ok=True)
 
 
 def _safe_filename(name: str, fallback: str = "file.bin") -> str:
@@ -184,24 +236,25 @@ async def list_issues(_admin: dict = Depends(_require_admin)):
 @router.post("/issues")
 @router.post("/issues/")
 async def create_issue(request: Request, current_user: dict | None = Depends(get_optional_user)):
-    body = await request.json()
-    desc = str(body.get("description") or "").strip()
+    body = await _parse_json_body(request)
+    desc = str(body.get("description") or "").strip()[:2000]
     if not desc:
         return JSONResponse({"error": "Description is required"}, status_code=400)
+    error_log = str(body.get("error_log") or "")[:5000]
     pool = await _require_pool()
     async with pool.acquire() as conn:
         await _ensure_admin_tables(conn)
         uid = current_user["sub"] if current_user else None
         iid = await conn.fetchval(
             "INSERT INTO issues (user_id, description, error_log, status) VALUES ($1::uuid, $2, $3, 'open') RETURNING issue_id",
-            uid, desc, str(body.get("error_log") or ""),
+            uid, desc, error_log,
         )
     return JSONResponse({"success": True, "issue_id": iid}, status_code=201)
 
 
 @router.put("/issues/{issue_id}/resolve")
 async def resolve_issue(issue_id: int, request: Request, _admin: dict = Depends(_require_admin)):
-    body = await request.json()
+    body = await _parse_json_body(request)
     new_status = str(body.get("status") or "resolved").strip()
     if new_status not in ("open", "resolved"):
         new_status = "resolved"
@@ -242,17 +295,11 @@ async def legacy_upload_song(
     cover_image_file: UploadFile | None = File(None),
     _admin: dict = Depends(_require_admin),
 ):
-    safe_audio = _safe_filename(audio_file.filename or "track.mp3", "track.mp3")
-    audio_name = f"{uuid.uuid4().hex[:10]}_{safe_audio}"
-    with (_SONGS_DIR / audio_name).open("wb") as out:
-        shutil.copyfileobj(audio_file.file, out)
+    audio_name = await _save_upload_file(audio_file, _SONGS_DIR, _ALLOWED_AUDIO_EXTS, _MAX_AUDIO_BYTES, "track.mp3")
 
     cover_url = ""
     if cover_image_file and cover_image_file.filename:
-        safe_cov = _safe_filename(cover_image_file.filename, "cover.jpg")
-        cov_name = f"{uuid.uuid4().hex[:10]}_{safe_cov}"
-        with (_IMAGES_DIR / cov_name).open("wb") as out:
-            shutil.copyfileobj(cover_image_file.file, out)
+        cov_name = await _save_upload_file(cover_image_file, _IMAGES_DIR, _ALLOWED_IMAGE_EXTS, _MAX_IMAGE_BYTES, "cover.jpg")
         cover_url = f"/api/uploads/images/{cov_name}"
 
     pool = await _require_pool()
@@ -265,7 +312,7 @@ async def legacy_upload_song(
             RETURNING id
             """,
             owner,
-            (title or Path(safe_audio).stem).strip(),
+            (title or Path(audio_name).stem).strip(),
             artist_name.strip(),
             genre.strip(),
             cover_url,
@@ -290,12 +337,10 @@ async def legacy_update_song(
         existing = await conn.fetchrow("SELECT cover_url FROM originals_tracks WHERE id = $1::uuid", song_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Song not found")
-        cover_url = existing["cover_url"]
+        old_cover = existing["cover_url"]
+        cover_url = old_cover
         if cover_image_file and cover_image_file.filename:
-            safe_cov = _safe_filename(cover_image_file.filename, "cover.jpg")
-            cov_name = f"{uuid.uuid4().hex[:10]}_{safe_cov}"
-            with (_IMAGES_DIR / cov_name).open("wb") as out:
-                shutil.copyfileobj(cover_image_file.file, out)
+            cov_name = await _save_upload_file(cover_image_file, _IMAGES_DIR, _ALLOWED_IMAGE_EXTS, _MAX_IMAGE_BYTES, "cover.jpg")
             cover_url = f"/api/uploads/images/{cov_name}"
         await conn.execute(
             """
@@ -309,6 +354,8 @@ async def legacy_update_song(
             """,
             title.strip(), artist_name.strip(), genre.strip(), cover_url, song_id,
         )
+    if cover_url != old_cover:
+        _remove_upload_url(old_cover)
     return {"success": True}
 
 
@@ -318,12 +365,18 @@ async def legacy_delete_song(song_id: str, _admin: dict = Depends(_require_admin
         raise HTTPException(status_code=404, detail="Song not found")
     pool = await _require_pool()
     async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM originals_tracks WHERE id = $1::uuid", song_id)
+        deleted = await conn.fetchrow(
+            "DELETE FROM originals_tracks WHERE id = $1::uuid RETURNING audio_url, cover_url",
+            song_id,
+        )
+    if deleted:
+        _remove_upload_url(deleted["audio_url"])
+        _remove_upload_url(deleted["cover_url"])
     return {"success": True}
 
 
 @router.get("/stats/platform")
-async def legacy_platform_stats():
+async def legacy_platform_stats(_admin: dict = Depends(_require_admin)):
     pool = await _require_pool()
     async with pool.acquire() as conn:
         counts = await conn.fetchrow(
@@ -380,7 +433,7 @@ async def legacy_platform_stats():
 # ── Admin Routes ─────────────────────────────────────────────────────────────
 
 @router.get("/admin/stats")
-async def admin_stats():
+async def admin_stats(_admin: dict = Depends(_require_admin)):
     pool = await _require_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
@@ -419,6 +472,8 @@ async def admin_delete_user(user_id: str, _admin: dict = Depends(_require_admin)
         uid = await _resolve_user_uuid(conn, user_id)
         if not uid:
             raise HTTPException(status_code=404, detail="User not found")
+        if uid == _admin.get("sub"):
+            raise HTTPException(status_code=400, detail="Cannot delete your own admin account")
         await conn.execute("DELETE FROM users WHERE id = $1::uuid", uid)
     return {"message": "User deleted successfully"}
 
@@ -484,7 +539,7 @@ async def admin_user_details(user_id: str, _admin: dict = Depends(_require_admin
 
 
 @router.get("/admin/roadmap")
-async def admin_get_roadmap():
+async def admin_get_roadmap(_admin: dict = Depends(_require_admin)):
     pool = await _require_pool()
     async with pool.acquire() as conn:
         await _ensure_admin_tables(conn)
@@ -494,16 +549,19 @@ async def admin_get_roadmap():
 
 @router.post("/admin/roadmap")
 async def admin_create_roadmap(request: Request, _admin: dict = Depends(_require_admin)):
-    body = await request.json()
-    title = str(body.get("title") or "").strip()
+    body = await _parse_json_body(request)
+    title = str(body.get("title") or "").strip()[:200]
     if not title:
         return JSONResponse({"error": "Title is required"}, status_code=400)
+    status_val = str(body.get("status") or "planned").strip()
+    if status_val not in _ALLOWED_ROADMAP_STATUSES:
+        status_val = "planned"
     pool = await _require_pool()
     async with pool.acquire() as conn:
         await _ensure_admin_tables(conn)
         fid = await conn.fetchval(
             "INSERT INTO roadmap_features (title, description, status) VALUES ($1, $2, $3) RETURNING feature_id",
-            title, str(body.get("description") or ""), str(body.get("status") or "planned"),
+            title, str(body.get("description") or "")[:2000], status_val,
         )
     return JSONResponse({"message": "Feature added", "feature_id": fid}, status_code=201)
 
@@ -511,18 +569,21 @@ async def admin_create_roadmap(request: Request, _admin: dict = Depends(_require
 @router.put("/admin/roadmap/{feature_id}")
 @router.patch("/admin/roadmap/{feature_id}")
 async def admin_update_roadmap(feature_id: int, request: Request, _admin: dict = Depends(_require_admin)):
-    body = await request.json()
+    body = await _parse_json_body(request)
     pool = await _require_pool()
     async with pool.acquire() as conn:
         await _ensure_admin_tables(conn)
         cur = await conn.fetchrow("SELECT * FROM roadmap_features WHERE feature_id = $1", feature_id)
         if not cur:
             return JSONResponse({"error": "Feature not found"}, status_code=404)
+        status_val = body.get("status") if body.get("status") is not None else cur["status"]
+        if str(status_val) not in _ALLOWED_ROADMAP_STATUSES:
+            raise HTTPException(status_code=400, detail="Invalid roadmap status")
         await conn.execute(
             "UPDATE roadmap_features SET title = $1, description = $2, status = $3 WHERE feature_id = $4",
             body.get("title") if body.get("title") is not None else cur["title"],
             body.get("description") if body.get("description") is not None else cur["description"],
-            body.get("status") if body.get("status") is not None else cur["status"],
+            str(status_val),
             feature_id,
         )
     return {"message": "Feature updated successfully"}

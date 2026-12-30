@@ -1,24 +1,21 @@
-# Kill script for Wave servers
+# Stop local Kepo v2 dev servers (only processes matching Kepo ports)
+Write-Host "`nStopping Kepo v2 servers..." -ForegroundColor Cyan
 
-Write-Host "`nStopping all Wave servers..." -ForegroundColor Cyan
-
-# Find and stop Node.js processes (Frontend and JioSaavn API)
-$nodeProcs = Get-Process -Name "node" -ErrorAction SilentlyContinue
-if ($nodeProcs) {
-    $nodeProcs | Stop-Process -Force
-    Write-Host "✅ Stopped $($nodeProcs.Count) Node.js processes" -ForegroundColor Green
-} else {
-    Write-Host "ℹ️ No Node.js processes found." -ForegroundColor Gray
+$ports = @(8000, 5173, 3001)
+$stopped = 0
+foreach ($port in $ports) {
+    $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+    foreach ($conn in $conns) {
+        $proc = Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue
+        if ($proc) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Write-Host "  Stopped $($proc.ProcessName) (PID $($proc.Id)) on port $port" -ForegroundColor Green
+            $stopped++
+        }
+    }
 }
 
-# Find and stop Python processes (Flask Backend)
-$pythonProcs = Get-Process -Name "python" -ErrorAction SilentlyContinue
-if ($pythonProcs) {
-    # We filter out the current shell itself if it's somehow identified as python (rare but safe)
-    $pythonProcs | Stop-Process -Force
-    Write-Host "✅ Stopped $($pythonProcs.Count) Python processes" -ForegroundColor Green
-} else {
-    Write-Host "ℹ️ No Python processes found." -ForegroundColor Gray
+if ($stopped -eq 0) {
+    Write-Host "  No Kepo dev servers found on ports 8000, 5173, or 3001." -ForegroundColor Gray
 }
-
-Write-Host "`nAll servers killed successfully.`n" -ForegroundColor Green
+Write-Host "`nDone.`n" -ForegroundColor Green

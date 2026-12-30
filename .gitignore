@@ -49,6 +49,7 @@ tmp/
 backend/scratch/
 scripts/mirror_config.json
 android/local.properties
+android/keystore.properties
 android/.gradle/
 android/app/build/
 v2/api/uploads/

@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { serve } from '@hono/node-server';
 import app from './dist/server.js';
 

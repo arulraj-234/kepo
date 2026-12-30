@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Plus } from 'lucide-react';
+import { BarChart3, Plus, X } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
@@ -13,6 +14,9 @@ export function LibraryPage() {
   const qc = useQueryClient();
   const { currentTrack, isPlaying, likedIds, playTrack, toggleLike } = usePlayer();
   const loggedIn = Boolean(getToken());
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const likesQuery = useQuery({
     queryKey: ['library', 'likes'],
@@ -38,7 +42,15 @@ export function LibraryPage() {
         method: 'POST',
         body: JSON.stringify({ title }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['library', 'playlists'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['library', 'playlists'] });
+      setCreateOpen(false);
+      setNewTitle('');
+      setActionError('');
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : 'Failed to create playlist');
+    },
   });
 
   if (!loggedIn) {
@@ -68,8 +80,9 @@ export function LibraryPage() {
           <button
             type="button"
             onClick={() => {
-              const name = prompt('Playlist name');
-              if (name?.trim()) createPlaylist.mutate(name.trim());
+              setActionError('');
+              setNewTitle('');
+              setCreateOpen(true);
             }}
             style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-black text-xs font-bold hover:opacity-90"
@@ -79,6 +92,63 @@ export function LibraryPage() {
           </button>
         </div>
       </div>
+
+      {createOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCreateOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newTitle.trim()) return;
+              createPlaylist.mutate(newTitle.trim());
+            }}
+            className="w-full max-w-sm rounded-2xl bg-brand-surface border border-white/[0.1] p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">New Playlist</h2>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1 rounded-full text-brand-muted hover:text-white"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              maxLength={120}
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Playlist name"
+              className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/30"
+            />
+            {actionError && <p className="text-xs text-red-300">{actionError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 rounded-full text-xs font-semibold text-brand-muted hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!newTitle.trim() || createPlaylist.isPending}
+                style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
+                className="px-5 py-2 rounded-full text-black text-xs font-bold disabled:opacity-50"
+              >
+                {createPlaylist.isPending ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Your Playlists (0, 1, 2+ tracks always shown) */}
       <section className="space-y-3">
