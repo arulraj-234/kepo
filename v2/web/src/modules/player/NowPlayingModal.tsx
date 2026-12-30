@@ -102,6 +102,8 @@ export function NowPlayingModal() {
   } = usePlayer();
 
   const [tab, setTab] = useState<PanelTab>('lyrics');
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [userScrolled, setUserScrolled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [addedTo, setAddedTo] = useState<string | null>(null);
@@ -110,6 +112,9 @@ export function NowPlayingModal() {
   const [dragY, setDragY] = useState(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const headerTouchYRef = useRef<number | null>(null);
+  const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
+  const resumeTimerRef = useRef<number | null>(null);
+  const programmaticScrollRef = useRef(false);
   const qc = useQueryClient();
   const { showToast } = useToast();
   const loggedIn = Boolean(getToken());
@@ -152,11 +157,84 @@ export function NowPlayingModal() {
   }, [syncedLines, currentTime]);
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+
+  // Reset scroll position & resume auto-scroll whenever track changes
   useEffect(() => {
-    if (tab === 'lyrics' && isNowPlayingOpen && activeLyricIdx >= 0) {
-      activeLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setUserScrolled(false);
+    if (lyricsScrollRef.current) {
+      lyricsScrollRef.current.scrollTop = 0;
     }
-  }, [activeLyricIdx, tab, isNowPlayingOpen]);
+  }, [currentTrack?.id]);
+
+  // Smooth container-only auto-scroll for SYNCED (LRC) lyrics
+  useEffect(() => {
+    const container = lyricsScrollRef.current;
+    const el = activeLineRef.current;
+    if (!container || !el || tab !== 'lyrics' || !isNowPlayingOpen || !autoScroll || userScrolled || !syncedLines.length || activeLyricIdx < 0) {
+      return;
+    }
+    const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+    programmaticScrollRef.current = true;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 450);
+  }, [activeLyricIdx, tab, isNowPlayingOpen, autoScroll, userScrolled, syncedLines.length]);
+
+  // Smart proportional auto-scroll for PLAIN (unsynced) lyrics so tracks like Hindi/Bollywood also flow smoothly!
+  const plainLines = lyricsQuery.data?.lines ?? [];
+  const estimatedPlainIdx = useMemo(() => {
+    if (syncedLines.length > 0 || !plainLines.length || duration <= 0) return -1;
+    const startPct = 0.06;
+    const endPct = 0.92;
+    const norm = Math.max(0, Math.min(1, (currentTime / duration - startPct) / (endPct - startPct)));
+    return Math.min(plainLines.length - 1, Math.floor(norm * plainLines.length));
+  }, [syncedLines.length, plainLines.length, currentTime, duration]);
+
+  useEffect(() => {
+    const container = lyricsScrollRef.current;
+    if (
+      !container ||
+      tab !== 'lyrics' ||
+      !isNowPlayingOpen ||
+      !isPlaying ||
+      !autoScroll ||
+      userScrolled ||
+      syncedLines.length > 0 ||
+      !plainLines.length ||
+      duration <= 0
+    ) {
+      return;
+    }
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (maxScroll <= 0) return;
+    const startPct = 0.06;
+    const endPct = 0.92;
+    const norm = Math.max(0, Math.min(1, (currentTime / duration - startPct) / (endPct - startPct)));
+    const targetTop = norm * maxScroll;
+    if (Math.abs(container.scrollTop - targetTop) < 6) return;
+    programmaticScrollRef.current = true;
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+    window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 350);
+  }, [currentTime, duration, isPlaying, tab, isNowPlayingOpen, autoScroll, userScrolled, syncedLines.length, plainLines.length]);
+
+  const handleUserScroll = () => {
+    if (programmaticScrollRef.current || tab !== 'lyrics' || !autoScroll) return;
+    setUserScrolled(true);
+    if (resumeTimerRef.current !== null) window.clearTimeout(resumeTimerRef.current);
+    // Resume auto-scroll gently after 5s of no manual scrolling
+    resumeTimerRef.current = window.setTimeout(() => {
+      setUserScrolled(false);
+    }, 5000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (resumeTimerRef.current !== null) window.clearTimeout(resumeTimerRef.current);
+    };
+  }, []);
 
   const playlistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
@@ -494,10 +572,39 @@ export function NowPlayingModal() {
                 <span className="absolute -bottom-[13px] inset-x-0 h-[2px] rounded-full bg-white" />
               )}
             </button>
+
+            {tab === 'lyrics' && (syncedLines.length > 0 || lyricsQuery.data?.has_lyrics) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (userScrolled) {
+                    setUserScrolled(false);
+                    setAutoScroll(true);
+                  } else {
+                    setAutoScroll((v) => !v);
+                  }
+                }}
+                className={`ml-auto px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                  userScrolled
+                    ? 'bg-white text-black'
+                    : autoScroll
+                      ? 'bg-white/14 text-white/90 hover:bg-white/20'
+                      : 'text-white/45 hover:text-white/80 hover:bg-white/10'
+                }`}
+                title="Toggle automatic lyrics scrolling"
+              >
+                {userScrolled ? 'Resume Sync' : autoScroll ? 'Auto-Scroll On' : 'Auto-Scroll Off'}
+              </button>
+            )}
           </div>
 
           {/* Faded Edge Scroll Canvas */}
-          <div className="flex-1 min-h-0 overflow-y-auto sleek-scroll lyrics-fade-mask pr-3 py-8">
+          <div
+            ref={lyricsScrollRef}
+            onWheel={handleUserScroll}
+            onTouchMove={handleUserScroll}
+            className="flex-1 min-h-0 overflow-y-auto sleek-scroll lyrics-fade-mask pr-3 py-8"
+          >
             {tab === 'lyrics' ? (
               lyricsQuery.isLoading ? (
                 <div className="space-y-4 animate-pulse pt-4">
@@ -530,12 +637,27 @@ export function NowPlayingModal() {
                   })}
                 </div>
               ) : lyricsQuery.data?.has_lyrics ? (
-                <div className="space-y-3 text-xl sm:text-2xl lg:text-[1.75rem] font-bold leading-[1.5] tracking-tight text-white/90 animate-blur-fade py-2">
-                  {lyricsQuery.data.lines.map((line, i) => (
-                    <p key={i} className={line ? '' : 'h-5'}>
-                      {line}
-                    </p>
-                  ))}
+                <div className="space-y-3.5 text-xl sm:text-2xl lg:text-[1.8rem] font-bold leading-[1.48] tracking-tight animate-blur-fade py-4">
+                  {plainLines.map((line, i) => {
+                    const isEstActive = autoScroll && estimatedPlainIdx === i;
+                    const isEstPast = autoScroll && estimatedPlainIdx >= 0 && i < estimatedPlainIdx;
+                    return (
+                      <p
+                        key={i}
+                        className={
+                          !line
+                            ? 'h-5'
+                            : isEstActive
+                              ? 'text-white transition-colors duration-300'
+                              : isEstPast
+                                ? 'text-white/45 transition-colors duration-300'
+                                : 'text-white/70 transition-colors duration-300'
+                        }
+                      >
+                        {line}
+                      </p>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center py-12">
