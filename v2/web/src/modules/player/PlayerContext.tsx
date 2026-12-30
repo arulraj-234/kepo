@@ -60,6 +60,7 @@ interface PlayerContextValue {
   queueIndex: number;
   likedIds: Set<string>;
   isQueueOpen: boolean;
+  isRightRailOpen: boolean;
   isNowPlayingOpen: boolean;
   nowPlayingTab: 'lyrics' | 'queue' | null;
   shuffle: boolean;
@@ -79,6 +80,7 @@ interface PlayerContextValue {
   clearQueue: () => void;
   playFromQueue: (index: number) => void;
   toggleQueue: () => void;
+  toggleRightRail: () => void;
   setIsNowPlayingOpen: (open: boolean) => void;
   setNowPlayingTab: (tab: 'lyrics' | 'queue' | null) => void;
   openLyricsView: () => void;
@@ -106,6 +108,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [queue, setQueue] = useState<Track[]>(initialState.queue);
   const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [isRightRailOpen, setIsRightRailOpen] = useState(() => {
+    try {
+      return localStorage.getItem('kepo_right_rail_open') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [isNowPlayingOpen, setIsNowPlayingOpenState] = useState(false);
   const [nowPlayingTab, setNowPlayingTab] = useState<'lyrics' | 'queue' | null>(null);
 
@@ -689,6 +698,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const toggleQueue = useCallback(() => setIsQueueOpen((v) => !v), []);
 
+  const toggleRightRail = useCallback(() => {
+    setIsRightRailOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kepo_right_rail_open', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   const openLyricsView = useCallback(() => {
     setNowPlayingTab('lyrics');
     setIsNowPlayingOpen(true);
@@ -941,6 +962,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       queueIndex,
       likedIds,
       isQueueOpen,
+      isRightRailOpen,
       isNowPlayingOpen,
       nowPlayingTab,
       shuffle,
@@ -960,6 +982,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       clearQueue,
       playFromQueue,
       toggleQueue,
+      toggleRightRail,
       setIsNowPlayingOpen,
       setNowPlayingTab,
       openLyricsView,
@@ -983,6 +1006,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       queueIndex,
       likedIds,
       isQueueOpen,
+      isRightRailOpen,
       isNowPlayingOpen,
       nowPlayingTab,
       shuffle,
@@ -1002,6 +1026,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       clearQueue,
       playFromQueue,
       toggleQueue,
+      toggleRightRail,
       setIsNowPlayingOpen,
       openLyricsView,
       toggleShuffle,

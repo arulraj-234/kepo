@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListPlus, Play, Shuffle } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, getStoredUser, getToken } from '../../shared/api';
+import { extractCoverAccent } from '../../shared/color';
 import { useToast } from '../../shared/ToastContext';
 import { prefetchAlbum, prefetchArtist, prefetchPlaylist } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
+import { MixCoverCard } from '../../shared/components/MixCoverCard';
 import { ShelfRow } from '../../shared/components/ShelfRow';
 import { SpotlightCard } from '../../shared/components/Effects';
 import { EqualizerBars } from '../../shared/components/EqualizerBars';
@@ -42,7 +44,22 @@ export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentTrack, isPlaying, likedIds, playTrack, addManyToQueue, toggleLike, setIsNowPlayingOpen } = usePlayer();
   const { showToast } = useToast();
+  const [hoverRgb, setHoverRgb] = useState<string | null>(null);
+  const hoverAccentCacheRef = useRef<Map<string, string>>(new Map());
   const deepLinkHandledRef = useRef<string | null>(null);
+
+  const handleTileHover = (imageUrl: string, seed: string) => {
+    if (!imageUrl) return;
+    const cached = hoverAccentCacheRef.current.get(imageUrl);
+    if (cached) {
+      setHoverRgb(cached);
+      return;
+    }
+    extractCoverAccent(imageUrl, seed).then((rgb) => {
+      hoverAccentCacheRef.current.set(imageUrl, rgb);
+      setHoverRgb(rgb);
+    });
+  };
   const playParam = searchParams.get('play') || '';
   const mood = searchParams.get('mood') || '';
 
@@ -118,7 +135,7 @@ export function HomePage() {
     const seen = new Set<string>();
 
     for (const t of recentTracks) {
-      if (items.length >= 6) break;
+      if (items.length >= 8) break;
       const k = `track:${t.id}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -132,9 +149,9 @@ export function HomePage() {
       });
     }
 
-    if (items.length < 6 && data) {
+    if (items.length < 8 && data) {
       for (const m of data.mixes) {
-        if (items.length >= 6 || !m.tracks.length) break;
+        if (items.length >= 8 || !m.tracks.length) break;
         const k = `mix:${m.key}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -148,7 +165,7 @@ export function HomePage() {
         });
       }
       for (const pl of data.featured_playlists) {
-        if (items.length >= 6) break;
+        if (items.length >= 8) break;
         const k = `pl:${pl.id}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -161,7 +178,7 @@ export function HomePage() {
         });
       }
       for (const t of data.trending_tracks) {
-        if (items.length >= 6) break;
+        if (items.length >= 8) break;
         const k = `track:${t.id}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -188,9 +205,20 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-9 pb-8">
+    <div className="relative space-y-9 pb-8">
+      {/* Hover-reactive living ambient wash (shifts smoothly to hovered quick-pick cover!) */}
+      <div
+        aria-hidden="true"
+        style={{
+          background: hoverRgb
+            ? `radial-gradient(ellipse 75% 240px at 30% 0%, rgba(${hoverRgb}, 0.24), transparent 72%)`
+            : undefined,
+        }}
+        className="pointer-events-none absolute -top-20 -inset-x-7 h-[280px] transition-all duration-500"
+      />
+
       {/* Greeting + Quick Shuffle + Mood Filter Pills */}
-      <header className="space-y-4">
+      <header className="relative space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl md:text-3xl font-black tracking-tight">
@@ -238,41 +266,74 @@ export function HomePage() {
         </div>
       </header>
 
-      {/* Jump Back In (2x3 Quick-Pick Grid) */}
+      {/* Jump Back In (2x4 Quick-Pick Grid with hover-reactive ambient tint) */}
       {quickPicks.length > 0 && !mood && (
-        <section className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <section
+          onMouseLeave={() => setHoverRgb(null)}
+          className="relative grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5"
+        >
           {quickPicks.map((item) => (
-            <SpotlightCard
-              key={item.key}
-              onClick={item.onClick}
-              className={`group flex items-center gap-3 pr-3 rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
-                item.isActive
-                  ? 'bg-white/[0.12] border-white/[0.18]'
-                  : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.04]'
-              }`}
-            >
-              <img
-                src={item.image}
-                alt={item.title}
-                loading="lazy"
-                decoding="async"
-                className="w-14 h-14 object-cover bg-white/[0.06] shrink-0"
-              />
-              <div className="relative z-10 min-w-0 flex-1">
-                <p className="text-xs md:text-sm font-bold truncate text-white">{item.title}</p>
-                <p className="text-[11px] text-brand-muted truncate">{item.subtitle}</p>
-              </div>
-              {item.isActive ? (
-                <span className="relative z-10 pr-1 shrink-0">
-                  <EqualizerBars playing={isPlaying} />
-                </span>
-              ) : (
-                <span className="relative z-10 hidden sm:flex w-9 h-9 rounded-full bg-white text-black items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0 shadow-lg">
-                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                </span>
-              )}
-            </SpotlightCard>
+            <div key={item.key} onMouseEnter={() => handleTileHover(item.image, item.key)}>
+              <SpotlightCard
+                onClick={item.onClick}
+                className={`group flex items-center gap-3 pr-2.5 rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
+                  item.isActive
+                    ? 'bg-white/[0.12] border-white/[0.18]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.04]'
+                }`}
+              >
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-14 h-14 object-cover bg-white/[0.06] shrink-0"
+                />
+                <div className="relative z-10 min-w-0 flex-1">
+                  <p className="text-xs md:text-[13px] font-bold truncate text-white">{item.title}</p>
+                  <p className="text-[11px] text-brand-muted truncate">{item.subtitle}</p>
+                </div>
+                {item.isActive ? (
+                  <span className="relative z-10 pr-1 shrink-0">
+                    <EqualizerBars playing={isPlaying} />
+                  </span>
+                ) : (
+                  <span className="relative z-10 hidden sm:flex w-8 h-8 rounded-full bg-white text-black items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0 shadow-lg">
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                  </span>
+                )}
+              </SpotlightCard>
+            </div>
           ))}
+        </section>
+      )}
+
+      {/* Editorial "Made For" Mix Cover Cards (MIX 01 - 04) */}
+      {!mood && (data?.mixes.length ?? 0) > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-brand-muted">
+                Made For
+              </p>
+              <h2 className="text-xl md:text-2xl font-black tracking-tight text-white">
+                {firstName || 'You'}
+              </h2>
+            </div>
+            <span className="font-mono text-[10px] uppercase tracking-widest text-brand-muted">
+              Daily Rotation
+            </span>
+          </div>
+          <ShelfRow>
+            {data!.mixes.slice(0, 6).map((mix, idx) => (
+              <MixCoverCard
+                key={`cover:${mix.key}`}
+                mix={mix}
+                index={idx}
+                onClick={() => mix.tracks[0] && playTrack(mix.tracks[0], mix.tracks)}
+              />
+            ))}
+          </ShelfRow>
         </section>
       )}
 

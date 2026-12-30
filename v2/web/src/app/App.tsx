@@ -1,12 +1,15 @@
 import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
   BarChart3,
+  Heart,
   Home,
   Library,
   LogIn,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Pin,
+  Plus,
   Search,
   Settings,
   Shield,
@@ -17,12 +20,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LandingPage } from '../modules/landing/LandingPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider, usePlayer } from '../modules/player/PlayerContext';
+import { RightRailPanel } from '../modules/player/RightRailPanel';
 import { ToastProvider } from '../shared/ToastContext';
 import { CommandPalette } from '../shared/components/CommandPalette';
 import { TopSearchBar } from '../shared/components/TopSearchBar';
 import { apiRequest, clearAuthSession, getStoredUser, getToken } from '../shared/api';
-import { prefetchPlaylist } from '../shared/prefetch';
-import type { PlaylistSummary, User } from '../shared/types';
+import { prefetchArtist, prefetchPlaylist } from '../shared/prefetch';
+import type { ArtistSummary, PlaylistSummary, User } from '../shared/types';
 
 const AdminPage = lazy(() => import('../modules/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
 const AuthCallbackPage = lazy(() => import('../modules/auth/AuthPages').then((m) => ({ default: m.AuthCallbackPage })));
@@ -152,7 +156,8 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
-  const { currentTrack } = usePlayer();
+  const { currentTrack, likedIds } = usePlayer();
+  const [railFilter, setRailFilter] = useState<'playlists' | 'artists'>('playlists');
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('kepo_sidebar_collapsed') === '1';
@@ -181,6 +186,12 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
     queryKey: ['library', 'playlists'],
     queryFn: () => apiRequest<{ owned: PlaylistSummary[]; saved: PlaylistSummary[] }>('/v2/library/playlists'),
     enabled: loggedIn,
+  });
+
+  const sidebarArtistsQuery = useQuery({
+    queryKey: ['library', 'following'],
+    queryFn: () => apiRequest<{ artists: ArtistSummary[] }>('/v2/library/following'),
+    enabled: loggedIn && railFilter === 'artists',
   });
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -257,37 +268,128 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           )}
         </nav>
 
-        {/* Quick Playlists list (works expanded AND compact cover icons when collapsed!) */}
-        {loggedIn && (sidebarPlaylistsQuery.data?.owned?.length ?? 0) > 0 && (
+        {/* Upgraded Your Library Rail (Pinned Liked Tracks + Filter Pills + Create Shortcut) */}
+        {loggedIn && (
           <div className="mt-3 pt-3 border-t border-white/[0.06] flex-1 min-h-0 flex flex-col">
             {!collapsed && (
-              <p className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-brand-muted">
-                Your Playlists
-              </p>
+              <div className="space-y-2 mb-2 px-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-brand-muted">
+                    Your Library
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/library')}
+                    title="Create or manage playlists"
+                    aria-label="Open Library to create playlist"
+                    className="w-6 h-6 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-brand-muted hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRailFilter('playlists')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                      railFilter === 'playlists'
+                        ? 'bg-white text-black'
+                        : 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    Playlists
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRailFilter('artists')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                      railFilter === 'artists'
+                        ? 'bg-white text-black'
+                        : 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    Artists
+                  </button>
+                </div>
+              </div>
             )}
             <div className="flex-1 overflow-y-auto sleek-scroll space-y-1 pr-0.5">
-              {sidebarPlaylistsQuery.data!.owned.slice(0, 16).map((pl) => (
+              {/* Pinned Liked Tracks */}
+              {railFilter === 'playlists' && (
                 <NavLink
-                  key={pl.id}
-                  to={`/library/playlist/${pl.id}`}
-                  onMouseEnter={() => prefetchPlaylist(qc, pl.id, true)}
-                  title={pl.title}
-                  className={({ isActive }) =>
-                    `flex items-center ${collapsed ? 'justify-center p-1' : 'gap-2.5 px-2 py-1.5'} rounded-lg text-xs transition-colors ${
-                      isActive ? 'bg-white/[0.11] text-white font-semibold' : 'text-brand-muted hover:text-white hover:bg-white/[0.05]'
-                    }`
-                  }
+                  to="/library"
+                  title="Liked Tracks"
+                  className={`flex items-center ${collapsed ? 'justify-center p-1' : 'gap-2.5 px-2 py-1.5'} rounded-lg text-xs text-white/90 hover:text-white hover:bg-white/[0.06] transition-colors`}
                 >
-                  {pl.cover_url ? (
-                    <img src={pl.cover_url} alt="" className="w-7 h-7 rounded object-cover shrink-0 bg-white/[0.05]" />
-                  ) : (
-                    <span className="w-7 h-7 rounded bg-white/[0.08] text-[10px] font-bold text-white/75 flex items-center justify-center shrink-0">
-                      {pl.title.slice(0, 1).toUpperCase()}
-                    </span>
+                  <span className="w-8 h-8 rounded-md bg-gradient-to-br from-white/25 via-zinc-500/20 to-rose-500/35 border border-white/[0.12] flex items-center justify-center shrink-0">
+                    <Heart className="w-3.5 h-3.5 fill-white text-white" />
+                  </span>
+                  {!collapsed && (
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold truncate leading-tight">Liked Tracks</p>
+                      <p className="inline-flex items-center gap-1 text-[10px] text-brand-muted leading-tight mt-0.5">
+                        <Pin className="w-2.5 h-2.5" /> {likedIds.size} saved
+                      </p>
+                    </div>
                   )}
-                  {!collapsed && <span className="truncate">{pl.title}</span>}
                 </NavLink>
-              ))}
+              )}
+
+              {railFilter === 'playlists'
+                ? (sidebarPlaylistsQuery.data?.owned ?? []).slice(0, 16).map((pl) => (
+                    <NavLink
+                      key={pl.id}
+                      to={`/library/playlist/${pl.id}`}
+                      onMouseEnter={() => prefetchPlaylist(qc, pl.id, true)}
+                      title={pl.title}
+                      className={({ isActive }) =>
+                        `flex items-center ${collapsed ? 'justify-center p-1' : 'gap-2.5 px-2 py-1.5'} rounded-lg text-xs transition-colors ${
+                          isActive ? 'bg-white/[0.11] text-white font-semibold' : 'text-brand-muted hover:text-white hover:bg-white/[0.05]'
+                        }`
+                      }
+                    >
+                      {pl.cover_url ? (
+                        <img src={pl.cover_url} alt="" className="w-8 h-8 rounded-md object-cover shrink-0 bg-white/[0.05]" />
+                      ) : (
+                        <span className="w-8 h-8 rounded-md bg-white/[0.08] text-[10px] font-bold text-white/75 flex items-center justify-center shrink-0">
+                          {pl.title.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      {!collapsed && (
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate leading-tight">{pl.title}</p>
+                          <p className="text-[10px] text-brand-muted/80 truncate leading-tight mt-0.5">Playlist</p>
+                        </div>
+                      )}
+                    </NavLink>
+                  ))
+                : (sidebarArtistsQuery.data?.artists ?? []).slice(0, 16).map((artist) => (
+                    <NavLink
+                      key={artist.id}
+                      to={`/artist/${artist.id}`}
+                      onMouseEnter={() => prefetchArtist(qc, artist.id)}
+                      title={artist.name}
+                      className={({ isActive }) =>
+                        `flex items-center ${collapsed ? 'justify-center p-1' : 'gap-2.5 px-2 py-1.5'} rounded-lg text-xs transition-colors ${
+                          isActive ? 'bg-white/[0.11] text-white font-semibold' : 'text-brand-muted hover:text-white hover:bg-white/[0.05]'
+                        }`
+                      }
+                    >
+                      {artist.image ? (
+                        <img src={artist.image} alt="" className="w-8 h-8 rounded-full object-cover shrink-0 bg-white/[0.05]" />
+                      ) : (
+                        <span className="w-8 h-8 rounded-full bg-white/[0.08] text-[10px] font-bold text-white/75 flex items-center justify-center shrink-0">
+                          {artist.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      {!collapsed && (
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate leading-tight">{artist.name}</p>
+                          <p className="text-[10px] text-brand-muted/80 truncate leading-tight mt-0.5">Artist</p>
+                        </div>
+                      )}
+                    </NavLink>
+                  ))}
             </div>
           </div>
         )}
@@ -319,10 +421,26 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           currentTrack ? 'md:mb-[84px]' : ''
         }`}
       >
-        {/* Desktop Sticky Top Utility Bar — dead-center live search dropdown, balanced profile pill */}
-        <div className="hidden md:grid sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 grid-cols-[1fr_minmax(0,28rem)_1fr] items-center gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
+        {/* Desktop Sticky Top Utility Bar — Home pill + dead-center live search dropdown, balanced actions */}
+        <div className="hidden md:grid sticky top-0 z-30 -mx-7 px-7 py-3 mb-4 grid-cols-[1fr_minmax(0,30rem)_1fr] items-center gap-4 bg-[#121212]/80 backdrop-blur-xl border-b border-white/[0.05]">
           <div />
-          <div>{!onSearchRoute && <TopSearchBar />}</div>
+          <div className="flex items-center gap-2 min-w-0">
+            <NavLink
+              to="/discover"
+              title="Discover Home"
+              aria-label="Home"
+              className={({ isActive }) =>
+                `w-9 h-9 rounded-full shrink-0 flex items-center justify-center transition-colors ${
+                  isActive
+                    ? 'bg-white text-black'
+                    : 'bg-white/[0.07] text-brand-muted hover:text-white hover:bg-white/[0.12]'
+                }`
+              }
+            >
+              <Home className="w-4 h-4" />
+            </NavLink>
+            <div className="flex-1 min-w-0">{!onSearchRoute && <TopSearchBar />}</div>
+          </div>
           <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
@@ -388,6 +506,8 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+
+      <RightRailPanel />
 
       <BottomPlayer />
 

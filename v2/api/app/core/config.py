@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     sentry_dsn: str = ""
+    youtube_api_key: str = ""
 
     @property
     def saavn_base(self) -> str:

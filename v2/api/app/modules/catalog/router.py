@@ -919,6 +919,82 @@ async def get_track_by_id(track_id: str, quality: str = Query(default="high")):
     return {"track": track}
 
 
+@router.get("/tracks/{track_id}/video")
+async def get_track_video(
+    track_id: str,
+    title: str = Query(default=""),
+    artist: str = Query(default=""),
+):
+    """Optional env-gated official YouTube music video lookup (cached 30d to protect $0 quota)."""
+    from app.core.config import get_settings
+
+    api_key = get_settings().youtube_api_key.strip()
+    if not api_key:
+        return {"available": False, "video_id": None}
+
+    q = f"{title} {artist} official music video".strip()
+    if not title:
+        return {"available": False, "video_id": None}
+
+    cache_key = f"yt_video:{track_id}"
+    cached = catalog_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    pool = get_pool()
+    if pool:
+        try:
+            async with pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT payload FROM catalog_cache WHERE cache_key = $1 AND expires_at > now()",
+                    cache_key,
+                )
+                if row and row["payload"]:
+                    data = json.loads(row["payload"]) if isinstance(row["payload"], str) else dict(row["payload"])
+                    catalog_cache.set(cache_key, data, ttl_seconds=86400)
+                    return data
+        except Exception:
+            pass
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://www.googleapis.com/youtube/v3/search",
+                params={
+                    "part": "snippet",
+                    "type": "video",
+                    "videoEmbeddable": "true",
+                    "videoCategoryId": "10",
+                    "maxResults": 1,
+                    "q": q,
+                    "key": api_key,
+                },
+            )
+            if resp.status_code != 200:
+                return {"available": False, "video_id": None}
+            items = resp.json().get("items") or []
+            vid = items[0].get("id", {}).get("videoId") if items else None
+            result = {"available": bool(vid), "video_id": vid}
+            catalog_cache.set(cache_key, result, ttl_seconds=86400)
+            if pool and vid:
+                try:
+                    async with pool.acquire() as conn:
+                        await conn.execute(
+                            """
+                            INSERT INTO catalog_cache (cache_key, payload, expires_at)
+                            VALUES ($1, $2::jsonb, now() + interval '30 days')
+                            ON CONFLICT (cache_key) DO UPDATE SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at
+                            """,
+                            cache_key,
+                            json.dumps(result),
+                        )
+                except Exception:
+                    pass
+            return result
+    except Exception:
+        return {"available": False, "video_id": None}
+
+
 @router.get("/tracks/{track_id}/suggestions")
 async def get_track_suggestions(track_id: str, limit: int = Query(default=15, ge=1, le=30)):
     tracks = await saavn_client.get_song_suggestions(track_id, limit=limit)

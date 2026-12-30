@@ -7,6 +7,7 @@ import {
   Maximize2,
   Mic2,
   Moon,
+  PanelRight,
   Pause,
   Play,
   Repeat,
@@ -38,6 +39,7 @@ export function BottomPlayer() {
     queueIndex,
     likedIds,
     isQueueOpen,
+    isRightRailOpen,
     isNowPlayingOpen,
     shuffle,
     repeatMode,
@@ -52,6 +54,7 @@ export function BottomPlayer() {
     moveInQueue,
     clearQueue,
     toggleQueue,
+    toggleRightRail,
     setIsNowPlayingOpen,
     openLyricsView,
     toggleShuffle,
@@ -421,6 +424,17 @@ export function BottomPlayer() {
               />
             </div>
           </div>
+          <button
+            type="button"
+            onClick={toggleRightRail}
+            className={`hidden xl:inline-flex p-2 rounded-full transition-colors cursor-pointer ${
+              isRightRailOpen ? 'bg-white/[0.12] text-white' : 'text-brand-muted hover:text-white'
+            }`}
+            title={isRightRailOpen ? 'Hide Now Playing panel' : 'Show Now Playing panel'}
+            aria-label={isRightRailOpen ? 'Hide Now Playing panel' : 'Show Now Playing panel'}
+          >
+            <PanelRight className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setIsNowPlayingOpen(true)}
