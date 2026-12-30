@@ -1,18 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Check, Heart, Mic2, Play, Sparkles, UserPlus, Video, X } from 'lucide-react';
+import { BadgeCheck, Check, Heart, Mic2, Play, UserPlus, Video, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
 import { extractCoverAccent, fallbackAccent } from '../../shared/color';
 import type { ArtistDetail, ArtistSummary } from '../../shared/types';
-import { LiveCanvas } from './LiveCanvas';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
 
-type VisualMode = 'art' | 'live' | 'video';
+type VisualMode = 'art' | 'video';
 
 /**
  * Collapsible desktop right-side "Now Playing" bento rail.
- * Includes: Art / Live audio-reactive Canvas / optional YouTube Video embed,
+ * Includes: crisp artwork (+ optional YouTube Video embed when configured),
  * live cover-tinted Lyrics preview card, About the Artist card, and Up Next peek.
  */
 export function RightRailPanel() {
@@ -34,14 +33,7 @@ export function RightRailPanel() {
     playFromQueue,
   } = usePlayer();
 
-  const [mode, setMode] = useState<VisualMode>(() => {
-    try {
-      const saved = localStorage.getItem('kepo_rail_visual_mode');
-      return saved === 'live' ? 'live' : 'art';
-    } catch {
-      return 'art';
-    }
-  });
+  const [mode, setMode] = useState<VisualMode>('art');
   const [accentRgb, setAccentRgb] = useState('244, 244, 245');
   const loggedIn = Boolean(getToken());
 
@@ -166,13 +158,7 @@ export function RightRailPanel() {
 
   const setVisualMode = (next: VisualMode) => {
     setMode(next);
-    if (next !== 'video') {
-      try {
-        localStorage.setItem('kepo_rail_visual_mode', next);
-      } catch {
-        // ignore
-      }
-    } else if (isPlaying) {
+    if (next === 'video' && isPlaying) {
       // Avoid double audio if user switches to official YouTube Video embed
       togglePlay();
     }
@@ -195,29 +181,18 @@ export function RightRailPanel() {
           {currentTrack.album_name || 'Now Playing'}
         </span>
         <div className="flex items-center gap-1 shrink-0">
-          <div className="inline-flex items-center p-0.5 rounded-full bg-white/[0.06]">
-            <button
-              type="button"
-              onClick={() => setVisualMode('art')}
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
-                mode === 'art' ? 'bg-white text-black' : 'text-brand-muted hover:text-white'
-              }`}
-              title="Artwork"
-            >
-              Art
-            </button>
-            <button
-              type="button"
-              onClick={() => setVisualMode('live')}
-              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
-                mode === 'live' ? 'bg-white text-black' : 'text-brand-muted hover:text-white'
-              }`}
-              title="Audio-reactive Live Canvas"
-            >
-              <Sparkles className="w-2.5 h-2.5" />
-              Live
-            </button>
-            {videoId && (
+          {videoId && (
+            <div className="inline-flex items-center p-0.5 rounded-full bg-white/[0.06]">
+              <button
+                type="button"
+                onClick={() => setVisualMode('art')}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                  mode === 'art' ? 'bg-white text-black' : 'text-brand-muted hover:text-white'
+                }`}
+                title="Artwork"
+              >
+                Art
+              </button>
               <button
                 type="button"
                 onClick={() => setVisualMode('video')}
@@ -229,8 +204,8 @@ export function RightRailPanel() {
                 <Video className="w-2.5 h-2.5" />
                 Video
               </button>
-            )}
-          </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleRightRail}
@@ -256,13 +231,6 @@ export function RightRailPanel() {
               className="w-full h-full border-0"
             />
           </div>
-        ) : mode === 'live' ? (
-          <LiveCanvas
-            coverUrl={currentTrack.cover_url}
-            title={currentTrack.title}
-            isPlaying={isPlaying}
-            accentRgb={accentRgb}
-          />
         ) : (
           <button
             type="button"
