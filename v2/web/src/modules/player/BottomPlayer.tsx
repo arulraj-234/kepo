@@ -81,7 +81,7 @@ export function BottomPlayer() {
 
   return (
     <>
-      <NowPlayingModal />
+      <NowPlayingModal isEqOpen={eqOpen} onOpenEq={() => setEqOpen(true)} />
       <EqualizerModal open={eqOpen} isPlaying={isPlaying} onClose={() => setEqOpen(false)} />
 
       {playbackError && (
@@ -363,7 +363,10 @@ export function BottomPlayer() {
           )}
           <button
             type="button"
-            onClick={() => setEqOpen(true)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setEqOpen(true);
+            }}
             className="hidden sm:inline-flex p-2 rounded-full text-brand-muted hover:text-white transition-colors cursor-pointer"
             title="Audio & Equalizer"
             aria-label="Open Equalizer"

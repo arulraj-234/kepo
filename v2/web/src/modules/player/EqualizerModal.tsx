@@ -1,5 +1,6 @@
 import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -105,7 +106,7 @@ export function EqualizerModal({
     audioEngine.updateSettings(next);
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -113,7 +114,7 @@ export function EqualizerModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[65] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div className="animate-pop-in w-full max-w-md rounded-3xl bg-[#141418]/98 border border-white/[0.12] p-6 shadow-2xl space-y-5">
         <div className="flex items-center justify-between gap-3">
@@ -216,6 +217,7 @@ export function EqualizerModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

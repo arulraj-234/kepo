@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
 from app.core.db import get_pool
 from app.core.security import get_optional_user
-from app.schemas.media import AlbumDetail, ArtistDetail, HomeFeed, PlaylistDetail, Track
+from app.schemas.media import AlbumDetail, ArtistDetail, HomeFeed, PlaylistDetail, PlaylistSummary, Track
 from app.services.deezer import deezer_client, is_deezer_id
 from app.services.jiosaavn import (
     _is_noisy_album,
@@ -207,6 +207,10 @@ GENRE_SEARCH_MAP: dict[str, tuple[str, str]] = {
     "telugu": ("jiosaavn", "Telugu Hits"),
 }
 
+MOOD_PLAYLIST_IDS: dict[str, list[str]] = {
+    "acoustic": ["72903410", "75396573"],  # Sirf Unplugged + Coffee Unplugged
+}
+
 MOOD_PLAYLIST_MAP: dict[str, str] = {
     "chill": "Best Of Pop - Hindi",
     "workout": "Bollywood Workout Hits",
@@ -218,7 +222,7 @@ MOOD_PLAYLIST_MAP: dict[str, str] = {
     "sad": "Heartbreak Hindi",
     "happy": "Feel Good Bollywood",
     "drive": "Road Trip Hindi",
-    "acoustic": "Acoustic Hits",
+    "acoustic": "Sirf Unplugged",
 }
 
 
@@ -458,12 +462,41 @@ async def _refresh_home_cache(uid: str | None, cache_key: str, mood: str | None 
     allow_mood_noise = bool(mood and mood.strip().lower() in ("focus", "lo-fi", "lofi"))
 
     if mood:
-        mood_q = MOOD_PLAYLIST_MAP.get(mood.strip().lower(), f"{mood} Hindi")
-        pls, originals = await asyncio.gather(
-            saavn_client.search_playlists(mood_q, limit=10),
-            _load_originals(12),
-        )
-        valid_pls, pl_tracks = await _filter_playable_playlists(pls, quality=quality, max_check=8)
+        m_key = mood.strip().lower()
+        mood_q = MOOD_PLAYLIST_MAP.get(m_key, f"{mood} Hindi")
+        pinned_ids = MOOD_PLAYLIST_IDS.get(m_key, [])
+        if pinned_ids:
+            pinned_details, search_pls, originals = await asyncio.gather(
+                asyncio.gather(*(saavn_client.get_playlist(pid, quality=quality) for pid in pinned_ids), return_exceptions=True),
+                saavn_client.search_playlists(mood_q, limit=8),
+                _load_originals(12),
+            )
+            valid_pls: list[PlaylistSummary] = []
+            pl_tracks: list[Track] = []
+            seen_pids: set[str] = set()
+            for det in pinned_details:
+                if isinstance(det, Exception) or not det or not det.tracks:
+                    continue
+                seen_pids.add(det.id)
+                valid_pls.append(
+                    PlaylistSummary(
+                        id=det.id,
+                        source=det.source,
+                        title=det.title,
+                        cover_url=det.cover_url,
+                        song_count=len(det.tracks),
+                    )
+                )
+                pl_tracks.extend(det.tracks)
+            for sp in search_pls:
+                if sp.id not in seen_pids:
+                    valid_pls.append(sp)
+        else:
+            pls, originals = await asyncio.gather(
+                saavn_client.search_playlists(mood_q, limit=10),
+                _load_originals(12),
+            )
+            valid_pls, pl_tracks = await _filter_playable_playlists(pls, quality=quality, max_check=8)
         clean_tr = [
             t for t in pl_tracks
             if t.audio_url and (allow_mood_noise or not _is_noisy_track(t, mood_q))
