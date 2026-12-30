@@ -17,6 +17,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { apiRequest, formatDuration, getToken } from '../../shared/api';
 import { EqualizerBars } from '../../shared/components/EqualizerBars';
 import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
+import { EqualizerModal } from './EqualizerModal';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
 
 type PanelTab = 'lyrics' | 'queue' | null;
@@ -106,6 +108,7 @@ export function NowPlayingModal() {
   const [userScrolled, setUserScrolled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
+  const [eqOpen, setEqOpen] = useState(false);
   const [addedTo, setAddedTo] = useState<string | null>(null);
   const [sharedOk, setSharedOk] = useState(false);
   const [dragX, setDragX] = useState(0);
@@ -163,13 +166,15 @@ export function NowPlayingModal() {
     if (!isNowPlayingOpen) {
       setSleepMenuOpen(false);
       setPlaylistMenuOpen(false);
+      setEqOpen(false);
       return;
     }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (sleepMenuOpen) setSleepMenuOpen(false);
+        if (eqOpen) setEqOpen(false);
+        else if (sleepMenuOpen) setSleepMenuOpen(false);
         else if (playlistMenuOpen) setPlaylistMenuOpen(false);
         else setIsNowPlayingOpen(false);
       }
@@ -179,7 +184,7 @@ export function NowPlayingModal() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [isNowPlayingOpen, sleepMenuOpen, playlistMenuOpen, setIsNowPlayingOpen]);
+  }, [isNowPlayingOpen, eqOpen, sleepMenuOpen, playlistMenuOpen, setIsNowPlayingOpen]);
 
   // Reset scroll position & resume auto-scroll whenever track changes
   useEffect(() => {
@@ -293,13 +298,20 @@ export function NowPlayingModal() {
   const isLiked = likedIds.has(`${currentTrack.source}:${currentTrack.id}`);
 
   const handleShare = async () => {
+    const shareId =
+      currentTrack.source === 'jiosaavn'
+        ? currentTrack.id
+        : resolvedTrackId && !resolvedTrackId.startsWith('dz_')
+          ? resolvedTrackId
+          : currentTrack.id;
+    const shareUrl = `${window.location.origin}/discover?play=${encodeURIComponent(shareId)}`;
     const text = `${currentTrack.title} — ${currentTrack.artist_name}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: currentTrack.title, text });
+        await navigator.share({ title: currentTrack.title, text, url: shareUrl });
       } else {
-        await navigator.clipboard.writeText(text);
-        showToast('Track info copied');
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Share link copied');
       }
       setSharedOk(true);
       setTimeout(() => setSharedOk(false), 1200);
@@ -309,7 +321,9 @@ export function NowPlayingModal() {
   };
 
   return (
-    <div
+    <>
+      <EqualizerModal open={eqOpen} isPlaying={isPlaying} onClose={() => setEqOpen(false)} />
+      <div
       style={{
         paddingTop: 'calc(var(--safe-top) + 0.5rem)',
         paddingBottom: 'calc(var(--safe-bottom) + 0.75rem)',
@@ -845,8 +859,17 @@ export function NowPlayingModal() {
             </button>
           </div>
 
-          {/* Right: Lyrics toggle, Queue toggle & Custom Volume Slider */}
+          {/* Right: Equalizer, Lyrics toggle, Queue toggle & Custom Volume Slider */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setEqOpen(true)}
+              className="hidden sm:inline-flex p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Audio & Equalizer"
+              aria-label="Open Equalizer"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => setTab(tab === 'lyrics' ? null : 'lyrics')}
@@ -890,6 +913,7 @@ export function NowPlayingModal() {
           </div>
         </div>
       </footer>
-    </div>
+      </div>
+    </>
   );
 }

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListPlus, Play, Shuffle } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest, getStoredUser, getToken } from '../../shared/api';
+import { useToast } from '../../shared/ToastContext';
 import { prefetchAlbum, prefetchArtist, prefetchPlaylist } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { ShelfRow } from '../../shared/components/ShelfRow';
@@ -39,8 +40,36 @@ export function HomePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { currentTrack, isPlaying, likedIds, playTrack, addManyToQueue, toggleLike } = usePlayer();
+  const { currentTrack, isPlaying, likedIds, playTrack, addManyToQueue, toggleLike, setIsNowPlayingOpen } = usePlayer();
+  const { showToast } = useToast();
+  const deepLinkHandledRef = useRef<string | null>(null);
+  const playParam = searchParams.get('play') || '';
   const mood = searchParams.get('mood') || '';
+
+  // Deep link support: /discover?play=<track_id> loads & plays the shared track immediately
+  useEffect(() => {
+    if (!playParam || deepLinkHandledRef.current === playParam) return;
+    deepLinkHandledRef.current = playParam;
+    let cancelled = false;
+    apiRequest<{ track: Track }>(`/v2/catalog/tracks/${encodeURIComponent(playParam)}`)
+      .then((res) => {
+        if (cancelled || !res.track) return;
+        playTrack(res.track, [res.track]);
+        setIsNowPlayingOpen(true);
+      })
+      .catch(() => {
+        if (!cancelled) showToast("Couldn't open shared track", 'error');
+      })
+      .finally(() => {
+        if (cancelled) return;
+        const next = new URLSearchParams(searchParams);
+        next.delete('play');
+        setSearchParams(next, { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playParam, playTrack, setIsNowPlayingOpen, searchParams, setSearchParams, showToast]);
   const setMood = (next: string) => {
     const params = new URLSearchParams(searchParams);
     if (next) params.set('mood', next);

@@ -454,6 +454,17 @@ class JioSaavnClient:
         raw_tracks = _dedup_tracks([normalize_track(r, quality) for r in raw_list if isinstance(r, dict)])
         return [t for t in raw_tracks if t.audio_url and not _is_noisy_track(t)][:limit]
 
+    async def get_track(self, song_id: str, quality: str = "high") -> Track | None:
+        if not song_id:
+            return None
+        data = await self._get_json(f"/songs/{song_id}", ttl=3600)
+        raw_list = (data or {}).get("data", []) if data else []
+        if isinstance(raw_list, list) and raw_list and isinstance(raw_list[0], dict):
+            return normalize_track(raw_list[0], quality)
+        if isinstance(raw_list, dict):
+            return normalize_track(raw_list, quality)
+        return None
+
     async def get_lyrics(self, song_id: str) -> dict[str, Any]:
         if not song_id:
             return {"lyrics": "", "lines": [], "has_lyrics": False}

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, Bookmark, Check, Pencil, Play, Trash2, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Bookmark, Check, Pencil, Play, Share2, Trash2, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
+import { useToast } from '../../shared/ToastContext';
 import { prefetchAlbum } from '../../shared/prefetch';
 import { MediaCard } from '../../shared/components/MediaCard';
 import { EmptyState, ErrorState } from '../../shared/components/StateViews';
@@ -29,6 +30,37 @@ function DetailSkeleton({ round = false }: { round?: boolean }) {
         ))}
       </div>
     </div>
+  );
+}
+
+function ShareLinkButton({ title, text }: { title: string; text: string }) {
+  const { showToast } = useToast();
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        showToast('Link copied');
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+      // cancelled
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border border-white/20 text-brand-primary hover:border-white/40 hover:text-white transition-colors cursor-pointer"
+      title="Copy share link"
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+      {copied ? 'Copied' : 'Share'}
+    </button>
   );
 }
 
@@ -124,6 +156,7 @@ export function ArtistDetailPage() {
               {isFollowing ? <Check className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
               {isFollowing ? 'Following' : 'Follow'}
             </button>
+            <ShareLinkButton title={data.name} text={`Listen to ${data.name} on Kepo`} />
           </div>
         </div>
       </div>
@@ -188,14 +221,17 @@ export function AlbumDetailPage() {
           <p className="text-xs uppercase tracking-widest text-brand-muted font-semibold">Album</p>
           <h1 className="text-3xl md:text-4xl font-black tracking-tight mt-1">{data.title}</h1>
           <p className="text-sm text-brand-muted mt-1">{data.artist_name} {data.year ? `· ${data.year}` : ''}</p>
-          {data.tracks.length > 0 && (
-            <button
-              onClick={() => playTrack(data.tracks[0], data.tracks)}
-              className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold"
-            >
-              <Play className="w-4 h-4 fill-current" /> Play Album
-            </button>
-          )}
+          <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+            {data.tracks.length > 0 && (
+              <button
+                onClick={() => playTrack(data.tracks[0], data.tracks)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" /> Play Album
+              </button>
+            )}
+            <ShareLinkButton title={data.title} text={`${data.title} by ${data.artist_name} on Kepo`} />
+          </div>
         </div>
       </div>
 
@@ -362,19 +398,22 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
               </button>
             )}
             {!isLocal && (
-              <button
-                type="button"
-                onClick={() => (loggedIn ? saveMutation.mutate() : navigate('/login'))}
-                disabled={saveMutation.isPending}
-                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border transition-colors ${
-                  isSaved
-                    ? 'bg-white/[0.12] border-white/25 text-white'
-                    : 'border-white/20 text-brand-primary hover:border-white/40 hover:text-white'
-                }`}
-              >
-                <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
-                {isSaved ? 'Saved' : 'Save'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => (loggedIn ? saveMutation.mutate() : navigate('/login'))}
+                  disabled={saveMutation.isPending}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold border transition-colors ${
+                    isSaved
+                      ? 'bg-white/[0.12] border-white/25 text-white'
+                      : 'border-white/20 text-brand-primary hover:border-white/40 hover:text-white'
+                  }`}
+                >
+                  <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                  {isSaved ? 'Saved' : 'Save'}
+                </button>
+                <ShareLinkButton title={data.title} text={`Listen to ${data.title} on Kepo`} />
+              </>
             )}
             {isLocal && data.is_user_owned && (
               <>

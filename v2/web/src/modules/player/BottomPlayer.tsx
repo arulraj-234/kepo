@@ -14,6 +14,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
@@ -22,6 +23,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../shared/api';
+import { EqualizerModal } from './EqualizerModal';
 import { NowPlayingModal } from './NowPlayingModal';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
 
@@ -61,6 +63,7 @@ export function BottomPlayer() {
 
   const swipeStartX = useRef<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [eqOpen, setEqOpen] = useState(false);
 
   useEffect(() => {
     if (!isQueueOpen) return;
@@ -79,6 +82,7 @@ export function BottomPlayer() {
   return (
     <>
       <NowPlayingModal />
+      <EqualizerModal open={eqOpen} isPlaying={isPlaying} onClose={() => setEqOpen(false)} />
 
       {playbackError && (
         <div
@@ -357,6 +361,15 @@ export function BottomPlayer() {
               <Moon className="w-3 h-3" /> {sleepMinutesLeft}m
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setEqOpen(true)}
+            className="hidden sm:inline-flex p-2 rounded-full text-brand-muted hover:text-white transition-colors cursor-pointer"
+            title="Audio & Equalizer"
+            aria-label="Open Equalizer"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={openLyricsView}

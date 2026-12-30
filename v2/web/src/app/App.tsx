@@ -18,6 +18,7 @@ import { LandingPage } from '../modules/landing/LandingPage';
 import { BottomPlayer } from '../modules/player/BottomPlayer';
 import { PlayerProvider, usePlayer } from '../modules/player/PlayerContext';
 import { ToastProvider } from '../shared/ToastContext';
+import { CommandPalette } from '../shared/components/CommandPalette';
 import { TopSearchBar } from '../shared/components/TopSearchBar';
 import { apiRequest, clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import { prefetchPlaylist } from '../shared/prefetch';
@@ -323,6 +324,15 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           <div />
           <div>{!onSearchRoute && <TopSearchBar />}</div>
           <div className="flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
+              title="Command palette (Ctrl+K)"
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.06] text-[11px] font-medium text-brand-muted hover:text-white transition-colors cursor-pointer"
+            >
+              <span>Actions</span>
+              <kbd className="font-mono text-[9px] text-white/50">Ctrl K</kbd>
+            </button>
             {loggedIn ? (
               <NavLink
                 to="/settings"
@@ -460,6 +470,7 @@ export function App() {
           <BrowserRouter>
             <BackButtonOverlayGuard />
             <GlobalSearchShortcut />
+            <CommandPalette />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 <Route path="/login" element={<LandingPage defaultLoginOpen />} />

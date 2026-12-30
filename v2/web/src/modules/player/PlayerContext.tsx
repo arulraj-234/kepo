@@ -1,8 +1,26 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { API_BASE, apiRequest, getToken } from '../../shared/api';
+import { API_BASE, apiRequest, getStoredUser, getToken } from '../../shared/api';
 import { extractCoverAccent } from '../../shared/color';
 import { useToast } from '../../shared/ToastContext';
-import type { Track } from '../../shared/types';
+import type { Track, User } from '../../shared/types';
+import { audioEngine } from './audioEngine';
+
+const ensureAudioGraph = (audio: HTMLAudioElement, url: string) => {
+  if (url.includes('saavncdn.com') || url.startsWith(window.location.origin)) {
+    if (audio.crossOrigin !== 'anonymous') {
+      audio.crossOrigin = 'anonymous';
+    }
+    audioEngine.attach(audio);
+    audioEngine.resume();
+  }
+};
+
+const applyQualityPreference = (url: string): string => {
+  if (!url.includes('saavncdn.com')) return url;
+  const pref = getStoredUser<User>()?.streaming_quality || 'high';
+  const targetSuffix = pref === 'low' ? '_96.' : pref === 'medium' ? '_160.' : '_320.';
+  return url.replace(/_(96|160|320)\./, targetSuffix);
+};
 
 const PLAYER_STATE_KEY = 'kepo_player_state_v1';
 
@@ -83,6 +101,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
   const initialState = useMemo(() => readSavedPlayerState(), []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadRef = useRef<HTMLAudioElement | null>(null);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(initialState.currentTrack);
   const [queue, setQueue] = useState<Track[]>(initialState.queue);
   const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
@@ -379,12 +398,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const resolveAudio = useCallback(async (track: Track, forceFresh = false): Promise<{ url: string; id: string; quality: string }> => {
     if (!forceFresh && track.audio_url) {
-      const url = normalizeAudioUrl(track.audio_url);
+      const url = applyQualityPreference(normalizeAudioUrl(track.audio_url));
       return { url, id: track.id, quality: inferBitrate(url) };
     }
     if (!forceFresh) {
       const cached = resolvedCache.current.get(track.id);
-      if (cached) return cached;
+      if (cached) {
+        const url = applyQualityPreference(cached.url);
+        return { ...cached, url, quality: inferBitrate(url) };
+      }
     } else {
       resolvedCache.current.delete(track.id);
     }
@@ -399,10 +421,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }),
       });
       if (res.audio_url) {
+        const adjusted = applyQualityPreference(res.audio_url);
         const entry = {
-          url: res.audio_url,
+          url: adjusted,
           id: res.resolved_id || track.id,
-          quality: res.audio_quality || inferBitrate(res.audio_url),
+          quality: inferBitrate(adjusted),
         };
         resolvedCache.current.set(track.id, entry);
         return entry;
@@ -419,6 +442,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     (audio: HTMLAudioElement, url: string, resumeAt: number, reqId: number) => {
       activeUrlRef.current = url;
       setAudioQuality(inferBitrate(url));
+      ensureAudioGraph(audio, url);
       audio.src = url;
       const seekAndPlay = () => {
         if (reqId !== activeReqRef.current) return;
@@ -539,6 +563,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setResolvedTrackId(resolved.id);
       setAudioQuality(resolved.quality);
       activeUrlRef.current = resolved.url;
+      ensureAudioGraph(audioRef.current, resolved.url);
       audioRef.current.src = resolved.url;
       audioRef.current.play().catch(() => {
         if (reqId === activeReqRef.current) {
@@ -551,12 +576,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [clearStallTimer, flushListenProgress, recordStream, resolveAudio],
   );
 
-  // Background pre-resolve the next track in queue so transitions are 0ms
+  // Background pre-resolve + pre-buffer the next track's audio bytes for near-gapless transitions
   useEffect(() => {
     const nextTrack = queue[queueIndex + 1];
-    if (nextTrack && !nextTrack.audio_url) {
-      void resolveAudio(nextTrack);
-    }
+    if (!nextTrack) return;
+    let cancelled = false;
+    void resolveAudio(nextTrack).then((entry) => {
+      if (cancelled || !entry.url) return;
+      if (!preloadRef.current) {
+        preloadRef.current = new Audio();
+        preloadRef.current.preload = 'auto';
+        preloadRef.current.muted = true;
+      }
+      if (entry.url.includes('saavncdn.com') || entry.url.startsWith(window.location.origin)) {
+        preloadRef.current.crossOrigin = 'anonymous';
+      } else {
+        preloadRef.current.removeAttribute('crossorigin');
+      }
+      if (preloadRef.current.src !== entry.url) {
+        preloadRef.current.src = entry.url;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [queue, queueIndex, resolveAudio]);
 
   const playTrack = useCallback(

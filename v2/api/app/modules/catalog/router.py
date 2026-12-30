@@ -878,6 +878,14 @@ async def resolve_playable_audio(body: ResolveTrackBody):
     return result
 
 
+@router.get("/tracks/{track_id}")
+async def get_track_by_id(track_id: str, quality: str = Query(default="high")):
+    track = await saavn_client.get_track(track_id, quality=quality)
+    if not track:
+        raise HTTPException(status_code=404, detail="Track not found")
+    return {"track": track}
+
+
 @router.get("/tracks/{track_id}/suggestions")
 async def get_track_suggestions(track_id: str, limit: int = Query(default=15, ge=1, le=30)):
     tracks = await saavn_client.get_song_suggestions(track_id, limit=limit)
