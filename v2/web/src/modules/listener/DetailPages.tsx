@@ -9,6 +9,28 @@ import { TrackRow } from '../../shared/components/TrackRow';
 import type { AlbumDetail, ArtistDetail, ArtistSummary, PlaylistDetail, PlaylistSummary, Track } from '../../shared/types';
 import { usePlayer } from '../player/PlayerContext';
 
+function DetailSkeleton({ round = false }: { round?: boolean }) {
+  return (
+    <div className="space-y-8 pb-8 animate-pulse">
+      <div className="h-4 w-16 rounded bg-white/[0.06]" />
+      <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6">
+        <div className={`w-40 h-40 bg-white/[0.06] shrink-0 ${round ? 'rounded-full' : 'rounded-2xl'}`} />
+        <div className="space-y-3 w-full max-w-sm">
+          <div className="h-3 w-20 rounded bg-white/[0.06]" />
+          <div className="h-9 w-3/4 rounded bg-white/[0.08]" />
+          <div className="h-4 w-1/2 rounded bg-white/[0.05]" />
+          <div className="h-9 w-28 rounded-full bg-white/[0.08] mt-2" />
+        </div>
+      </div>
+      <div className="space-y-2">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="h-14 rounded-xl bg-white/[0.04]" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ArtistDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -49,7 +71,7 @@ export function ArtistDetailPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['library', 'following'] }),
   });
 
-  if (isLoading) return <p className="text-sm text-brand-muted">Loading artist...</p>;
+  if (isLoading) return <DetailSkeleton round />;
   if (isError || !data) return <ErrorState message="Couldn't load this artist." onRetry={() => refetch()} />;
 
   return (
@@ -150,7 +172,7 @@ export function AlbumDetailPage() {
     enabled: Boolean(id),
   });
 
-  if (isLoading) return <p className="text-sm text-brand-muted">Loading album...</p>;
+  if (isLoading) return <DetailSkeleton />;
   if (isError || !data) return <ErrorState message="Couldn't load this album." onRetry={() => refetch()} />;
 
   return (
@@ -287,7 +309,7 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
     },
   });
 
-  if (isLoading) return <p className="text-sm text-brand-muted">Loading playlist...</p>;
+  if (isLoading) return <DetailSkeleton />;
   if (isError || !data) return <ErrorState message="Couldn't load this playlist." onRetry={() => refetch()} />;
 
   return (

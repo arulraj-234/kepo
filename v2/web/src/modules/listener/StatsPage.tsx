@@ -46,7 +46,23 @@ export function StatsPage() {
     );
   }
 
-  if (isLoading) return <p className="text-sm text-brand-muted">Loading your listening stats...</p>;
+  if (isLoading) {
+    return (
+      <div className="space-y-8 pb-8 animate-pulse">
+        <div className="h-8 w-56 rounded bg-white/[0.06]" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-24 rounded-2xl bg-white/[0.04]" />
+          ))}
+        </div>
+        <div className="space-y-2">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="h-14 rounded-xl bg-white/[0.04]" />
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (isError || !data) return <ErrorState message="Couldn't load stats." onRetry={() => refetch()} />;
 
   const cards = [

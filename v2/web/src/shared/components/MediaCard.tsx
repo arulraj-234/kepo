@@ -24,11 +24,11 @@ export function MediaCard({
     <button
       type="button"
       onClick={onClick}
-      className="group w-36 md:w-44 shrink-0 text-left p-2.5 rounded-2xl bg-brand-surface/75 hover:bg-white/[0.08] border border-white/[0.04] hover:border-white/[0.1] transition-all duration-200 cursor-pointer"
+      className="group w-36 md:w-44 shrink-0 text-left p-3 rounded-xl bg-brand-surface/80 hover:bg-[#1e1e22] border border-transparent hover:border-white/[0.06] transition-all duration-200 cursor-pointer flex flex-col"
     >
       <div
-        className={`relative aspect-square overflow-hidden bg-gradient-to-br from-white/[0.09] via-white/[0.04] to-black/60 mb-2.5 flex items-center justify-center ring-1 ring-white/[0.06] shadow-lg ${
-          round ? 'rounded-full' : 'rounded-xl'
+        className={`relative aspect-square w-full overflow-hidden bg-gradient-to-br from-white/[0.09] via-white/[0.04] to-black/60 mb-2.5 flex items-center justify-center shadow-lg ${
+          round ? 'rounded-full' : 'rounded-lg'
         }`}
       >
         {collage.length >= 4 ? (
@@ -61,14 +61,14 @@ export function MediaCard({
         {!round && (
           <span
             style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
-            className="absolute bottom-2 right-2 w-10 h-10 rounded-full text-black flex items-center justify-center opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 shadow-xl"
+            className="absolute bottom-2 right-2 w-11 h-11 rounded-full text-black flex items-center justify-center opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 shadow-2xl"
           >
-            <Play className="w-4 h-4 fill-current ml-0.5" />
+            <Play className="w-4.5 h-4.5 fill-current ml-0.5" />
           </span>
         )}
       </div>
-      <div className="text-xs md:text-sm font-semibold truncate text-brand-primary">{title}</div>
-      {subtitle && <div className="text-[11px] text-brand-muted truncate mt-0.5">{subtitle}</div>}
+      <div className="text-xs md:text-sm font-semibold leading-snug line-clamp-2 text-brand-primary">{title}</div>
+      {subtitle && <div className="text-[11px] leading-snug text-brand-muted line-clamp-2 mt-0.5">{subtitle}</div>}
     </button>
   );
 }

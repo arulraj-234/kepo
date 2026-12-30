@@ -42,6 +42,28 @@ function OfflineBanner() {
   );
 }
 
+/** Press "/" anywhere (outside inputs) to jump straight to Search. */
+function GlobalSearchShortcut() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      navigate('/search');
+      window.setTimeout(() => {
+        document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      }, 60);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+  return null;
+}
+
 /** Close Now Playing / Queue overlays on Android hardware Back or browser Back before leaving page. */
 function BackButtonOverlayGuard() {
   const { isNowPlayingOpen, isQueueOpen, setIsNowPlayingOpen, toggleQueue } = usePlayer();
@@ -196,12 +218,13 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
       {/* Mobile Floating Dock Nav */}
       <nav
         style={{ bottom: 'calc(var(--safe-bottom) + 0.5rem)' }}
-        className="md:hidden fixed left-3 right-3 z-30 h-14 rounded-full bg-brand-surface/92 backdrop-blur-xl border border-white/[0.1] shadow-2xl flex items-center justify-around px-2"
+        className="md:hidden fixed left-3 right-3 z-30 h-[58px] rounded-full bg-brand-surface/94 backdrop-blur-xl border border-white/[0.1] shadow-2xl flex items-center justify-around px-2"
       >
         <NavLink to="/discover" className={mobileNavClass}>
           {({ isActive }) => (
             <>
               <Home
+                strokeWidth={isActive ? 2.5 : 1.75}
                 className={`w-5 h-5 transition-transform ${isActive ? 'scale-105' : ''}`}
                 style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
               />
@@ -216,6 +239,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           {({ isActive }) => (
             <>
               <Search
+                strokeWidth={isActive ? 2.5 : 1.75}
                 className={`w-5 h-5 transition-transform ${isActive ? 'scale-105' : ''}`}
                 style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
               />
@@ -230,6 +254,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           {({ isActive }) => (
             <>
               <Library
+                strokeWidth={isActive ? 2.5 : 1.75}
                 className={`w-5 h-5 transition-transform ${isActive ? 'scale-105' : ''}`}
                 style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
               />
@@ -268,6 +293,7 @@ export function App() {
           <OfflineBanner />
           <BrowserRouter>
             <BackButtonOverlayGuard />
+            <GlobalSearchShortcut />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 <Route path="/login" element={<LandingPage />} />

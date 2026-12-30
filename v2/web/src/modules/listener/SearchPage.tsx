@@ -217,10 +217,16 @@ export function SearchPage() {
                     setInput(cat.query);
                   }}
                   style={{ backgroundColor: cat.tint, borderColor: cat.border }}
-                  className="h-24 rounded-2xl border p-4 text-left flex flex-col justify-between hover:scale-[1.01] transition-transform cursor-pointer"
+                  className="relative overflow-hidden h-28 rounded-xl border p-4 text-left flex flex-col justify-between hover:scale-[1.015] transition-transform cursor-pointer"
                 >
-                  <span className="relative z-10 font-bold text-sm md:text-base text-white">{cat.label}</span>
-                  <span className="relative z-10 font-mono text-[10px] uppercase tracking-wider text-white/60">Explore</span>
+                  <span className="relative z-10 font-bold text-base text-white leading-tight">{cat.label}</span>
+                  <span className="relative z-10 font-mono text-[10px] uppercase tracking-wider text-white/75">Explore</span>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-3 -right-3 w-16 h-16 rounded-lg border border-white/20 bg-white/10 rotate-[24deg] shadow-xl flex items-center justify-center"
+                  >
+                    <span className="w-6 h-6 rounded-full border border-white/25 bg-black/25" />
+                  </span>
                 </SpotlightCard>
               ))}
             </div>

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
-import { EmptyState, ErrorState } from '../../shared/components/StateViews';
+import { EmptyState, ErrorState, ShelfSkeleton } from '../../shared/components/StateViews';
 import { TrackRow } from '../../shared/components/TrackRow';
 import type { ArtistSummary, PlaylistSummary, Track } from '../../shared/types';
 import { usePlayer } from '../player/PlayerContext';
@@ -154,7 +154,9 @@ export function LibraryPage() {
       {/* Your Playlists (0, 1, 2+ tracks always shown) */}
       <section className="space-y-3">
         <h2 className="text-lg font-bold">Your Playlists</h2>
-        {playlistsQuery.isError ? (
+        {playlistsQuery.isLoading ? (
+          <ShelfSkeleton />
+        ) : playlistsQuery.isError ? (
           <ErrorState onRetry={() => playlistsQuery.refetch()} />
         ) : playlistsQuery.data?.owned.length ? (
           <div className="flex gap-3 overflow-x-auto no-scrollbar">
@@ -220,7 +222,13 @@ export function LibraryPage() {
             />
           )}
         </div>
-        {likesQuery.isError ? (
+        {likesQuery.isLoading ? (
+          <div className="space-y-2 animate-pulse">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-14 rounded-xl bg-white/[0.04]" />
+            ))}
+          </div>
+        ) : likesQuery.isError ? (
           <ErrorState onRetry={() => likesQuery.refetch()} />
         ) : likesQuery.data?.tracks.length ? (
           <div className="space-y-1">

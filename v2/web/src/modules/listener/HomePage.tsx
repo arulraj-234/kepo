@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, getStoredUser, getToken } from '../../shared/api';
 import { MediaCard } from '../../shared/components/MediaCard';
+import { ShelfRow } from '../../shared/components/ShelfRow';
 import { SpotlightCard } from '../../shared/components/Effects';
 import { EmptyState, ErrorState, ShelfSkeleton } from '../../shared/components/StateViews';
 import { TrackRow } from '../../shared/components/TrackRow';
@@ -218,7 +219,7 @@ export function HomePage() {
               {mix.type === 'artist' ? 'Artist Mix' : mix.type === 'mood' ? 'Mood Mix' : 'Made For You'}
             </span>
           </div>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <ShelfRow>
             {mix.tracks.map((track) => (
               <MediaCard
                 key={`${mix.key}:${track.id}`}
@@ -228,7 +229,7 @@ export function HomePage() {
                 onClick={() => playTrack(track, mix.tracks)}
               />
             ))}
-          </div>
+          </ShelfRow>
         </section>
       ))}
 
@@ -238,7 +239,7 @@ export function HomePage() {
         {isLoading ? (
           <ShelfSkeleton round />
         ) : artistsShelf.length ? (
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <ShelfRow>
             {artistsShelf.map((artist) => (
               <MediaCard
                 key={artist.id}
@@ -249,7 +250,7 @@ export function HomePage() {
                 onClick={() => navigate(`/artist/${artist.id}`)}
               />
             ))}
-          </div>
+          </ShelfRow>
         ) : (
           <EmptyState title="No artists available right now" description="Try searching for your favorite artists." />
         )}
@@ -292,7 +293,7 @@ export function HomePage() {
         {isLoading ? (
           <ShelfSkeleton />
         ) : data?.featured_playlists.length ? (
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <ShelfRow>
             {data.featured_playlists.map((pl) => (
               <MediaCard
                 key={pl.id}
@@ -302,7 +303,7 @@ export function HomePage() {
                 onClick={() => navigate(`/playlist/${pl.id}`)}
               />
             ))}
-          </div>
+          </ShelfRow>
         ) : (
           <EmptyState title="No playlists loaded" description="Check back shortly or search for playlists." />
         )}
@@ -315,7 +316,7 @@ export function HomePage() {
           {isLoading ? (
             <ShelfSkeleton />
           ) : (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+            <ShelfRow>
               {data!.new_releases.map((album) => (
                 <MediaCard
                   key={album.id}
@@ -325,7 +326,7 @@ export function HomePage() {
                   onClick={() => navigate(`/album/${album.id}`)}
                 />
               ))}
-            </div>
+            </ShelfRow>
           )}
         </section>
       )}
@@ -334,7 +335,7 @@ export function HomePage() {
       {recentTracks.length > 0 && !mood && (
         <section className="space-y-3">
           <h2 className="text-lg font-bold tracking-tight">Recently Played</h2>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <ShelfRow>
             {recentTracks.slice(0, 12).map((track) => (
               <MediaCard
                 key={`recent:${track.source}:${track.id}`}
@@ -344,7 +345,7 @@ export function HomePage() {
                 onClick={() => playTrack(track, recentTracks)}
               />
             ))}
-          </div>
+          </ShelfRow>
         </section>
       )}
 
@@ -352,7 +353,7 @@ export function HomePage() {
       {Boolean(data?.originals.length) && !mood && (
         <section className="space-y-3">
           <h2 className="text-lg font-bold tracking-tight">Kepo Originals</h2>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <ShelfRow>
             {data!.originals.map((track) => (
               <MediaCard
                 key={track.id}
@@ -362,7 +363,7 @@ export function HomePage() {
                 onClick={() => playTrack(track, data!.originals)}
               />
             ))}
-          </div>
+          </ShelfRow>
         </section>
       )}
     </div>

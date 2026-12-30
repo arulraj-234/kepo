@@ -68,7 +68,15 @@ export function TrackRow({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={onPlay}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onPlay();
+        }
+      }}
       style={
         isActive
           ? {
@@ -77,8 +85,8 @@ export function TrackRow({
             }
           : undefined
       }
-      className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${
-        isActive ? '' : 'border-transparent hover:bg-white/[0.04]'
+      className={`group relative flex items-center gap-3 px-3 py-2 min-h-[56px] rounded-xl border cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+        isActive ? '' : 'border-transparent hover:bg-white/[0.05]'
       }`}
     >
       {typeof index === 'number' && (
@@ -113,20 +121,21 @@ export function TrackRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span
-            className="text-sm font-semibold truncate"
-            style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
-          >
-            {track.title}
-          </span>
+        <div
+          className="text-sm font-semibold truncate"
+          style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
+        >
+          {track.title}
+        </div>
+        <div className="text-xs text-brand-muted truncate flex items-center gap-1.5 mt-0.5">
           {track.explicit && (
-            <span className="shrink-0 px-1 py-0.5 rounded bg-white/[0.08] font-mono text-[9px] leading-none text-brand-muted">
+            <span
+              className="shrink-0 px-1 py-0.5 rounded-[3px] bg-white/[0.14] font-mono text-[9px] font-bold leading-none text-white/80"
+              title="Explicit"
+            >
               E
             </span>
           )}
-        </div>
-        <div className="text-xs text-brand-muted truncate flex items-center gap-1">
           {track.artists && track.artists.length > 0 ? (
             track.artists.slice(0, 2).map((a, i) => (
               <span key={`${a.id || a.name}-${i}`} className="truncate">
