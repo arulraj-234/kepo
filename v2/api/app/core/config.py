@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     supabase_publishable_key: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
+    sentry_dsn: str = ""
 
     @property
     def saavn_base(self) -> str:

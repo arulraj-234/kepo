@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.db import close_db_pool, get_pool, init_db_pool
+from app.core.rate_limit import RateLimitMiddleware
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import close_oauth_client, router as auth_router
 from app.modules.catalog.router import cancel_background_tasks, router as catalog_router
@@ -38,6 +39,18 @@ async def lifespan(_: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    if settings.sentry_dsn:
+        try:
+            import sentry_sdk
+
+            sentry_sdk.init(
+                dsn=settings.sentry_dsn,
+                environment=settings.environment,
+                traces_sample_rate=0.1,
+            )
+        except Exception as exc:
+            print(f"[SENTRY WARNING] Failed to initialize Sentry: {exc}")
+
     app = FastAPI(
         title="Kepo Music API v2",
         version="2.0.0",
@@ -53,6 +66,7 @@ def create_app() -> FastAPI:
         "https://localhost",
     ]))
 
+    app.add_middleware(RateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
