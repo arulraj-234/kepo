@@ -138,7 +138,7 @@ export function ArtistDetailPage() {
           <div className="mt-4 flex items-center justify-center sm:justify-start gap-2.5">
             {data.top_tracks.length > 0 && (
               <button
-                onClick={() => playTrack(data.top_tracks[0], data.top_tracks)}
+                onClick={() => playTrack(data.top_tracks[0], data.top_tracks, { type: 'artist', title: data.name, id: data.id })}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90"
               >
                 <Play className="w-4 h-4 fill-current" /> Play
@@ -172,7 +172,7 @@ export function ArtistDetailPage() {
               isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
               isPlaying={isPlaying}
               isLiked={likedIds.has(`${track.source}:${track.id}`)}
-              onPlay={() => playTrack(track, data.top_tracks)}
+              onPlay={() => playTrack(track, data.top_tracks, { type: 'artist', title: data.name, id: data.id })}
               onToggleLike={() => toggleLike(track)}
             />
           ))
@@ -224,7 +224,7 @@ export function AlbumDetailPage() {
           <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             {data.tracks.length > 0 && (
               <button
-                onClick={() => playTrack(data.tracks[0], data.tracks)}
+                onClick={() => playTrack(data.tracks[0], data.tracks, { type: 'album', title: data.title, id: data.id })}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" /> Play Album
@@ -245,7 +245,7 @@ export function AlbumDetailPage() {
               isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
               isPlaying={isPlaying}
               isLiked={likedIds.has(`${track.source}:${track.id}`)}
-              onPlay={() => playTrack(track, data.tracks)}
+              onPlay={() => playTrack(track, data.tracks, { type: 'album', title: data.title, id: data.id })}
               onToggleLike={() => toggleLike(track)}
             />
           ))}
@@ -390,7 +390,7 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
           <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             {data.tracks.length > 0 && (
               <button
-                onClick={() => playTrack(data.tracks[0], data.tracks)}
+                onClick={() => playTrack(data.tracks[0], data.tracks, { type: 'playlist', title: data.title, id: data.id })}
                 style={{ backgroundColor: 'rgb(var(--kepo-accent))' }}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-black text-xs font-bold hover:opacity-90"
               >
@@ -551,7 +551,7 @@ export function PlaylistDetailPage({ isLocal = false }: { isLocal?: boolean }) {
                 isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                 isPlaying={isPlaying}
                 isLiked={likedIds.has(`${track.source}:${track.id}`)}
-                onPlay={() => playTrack(track, data.tracks)}
+                onPlay={() => playTrack(track, data.tracks, { type: 'playlist', title: data.title, id: data.id })}
                 onToggleLike={() => toggleLike(track)}
                 onRemove={isLocal && data.is_user_owned ? () => removeTrackMutation.mutate(track) : undefined}
               />

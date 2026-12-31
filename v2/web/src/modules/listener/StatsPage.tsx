@@ -119,7 +119,7 @@ export function StatsPage() {
               isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
               isPlaying={isPlaying}
               isLiked={likedIds.has(`${track.source}:${track.id}`)}
-              onPlay={() => playTrack(track, data.top_tracks)}
+              onPlay={() => playTrack(track, data.top_tracks, { type: 'recent', title: 'Top Tracks' })}
               onToggleLike={() => toggleLike(track)}
             />
           ))}

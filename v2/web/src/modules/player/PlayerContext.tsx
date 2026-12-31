@@ -4,6 +4,46 @@ import { extractCoverAccent } from '../../shared/color';
 import { useToast } from '../../shared/ToastContext';
 import type { Track, User } from '../../shared/types';
 import { audioEngine } from './audioEngine';
+import {
+  type QueueBucket,
+  type QueueContextMeta,
+  type QueueItem,
+  type QueueState,
+  type RepeatMode,
+  advanceNext,
+  appendAutoplayTracks,
+  clearUserQueue as clearUserQueueEngine,
+  createEmptyQueueState,
+  enqueueUser,
+  goPrevious,
+  jumpToBucketItem,
+  moveInBucket as moveInBucketEngine,
+  peekNextTrack,
+  playNextUser,
+  removeFromBucket as removeFromBucketEngine,
+  setShuffleEnabled,
+  startContext,
+} from './queueEngine';
+
+export type { QueueBucket, QueueContextMeta, QueueItem, RepeatMode };
+
+interface NetworkInformationLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+function getNetworkInfo(): NetworkInformationLike | null {
+  if (typeof navigator === 'undefined') return null;
+  const nav = navigator as Navigator & { connection?: NetworkInformationLike };
+  return nav.connection || null;
+}
+
+function shouldPrebufferNext(): boolean {
+  const conn = getNetworkInfo();
+  if (conn?.saveData) return false;
+  if (conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') return false;
+  return true;
+}
 
 const ensureAudioGraph = (audio: HTMLAudioElement, url: string) => {
   if (url.includes('saavncdn.com') || url.startsWith(window.location.origin)) {
@@ -15,49 +55,84 @@ const ensureAudioGraph = (audio: HTMLAudioElement, url: string) => {
   }
 };
 
-const applyQualityPreference = (url: string): string => {
-  if (!url.includes('saavncdn.com')) return url;
-  const pref = getStoredUser<User>()?.streaming_quality || 'high';
-  const targetSuffix = pref === 'low' ? '_96.' : pref === 'medium' ? '_160.' : '_320.';
-  return url.replace(/_(96|160|320)\./, targetSuffix);
+const resolveQualitySuffix = (pref: string): string => {
+  if (pref === 'low') return '_96.';
+  if (pref === 'medium') return '_160.';
+  if (pref === 'auto') {
+    const conn = getNetworkInfo();
+    if (conn?.saveData || conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') return '_96.';
+    if (conn?.effectiveType === '3g') return '_160.';
+  }
+  return '_320.';
 };
 
-const PLAYER_STATE_KEY = 'kepo_player_state_v1';
+const applyQualityPreference = (url: string): string => {
+  if (!url.includes('saavncdn.com')) return url;
+  const pref = getStoredUser<User>()?.streaming_quality || localStorage.getItem('kepo_streaming_quality') || 'high';
+  return url.replace(/_(96|160|320)\./, resolveQualitySuffix(pref));
+};
 
-interface SavedPlayerState {
-  currentTrack: Track | null;
-  queue: Track[];
-  queueIndex: number;
+const PLAYER_STATE_KEY = 'kepo_player_state_v2';
+
+interface SavedPlayerStateV2 {
+  queueState: QueueState;
 }
 
-function readSavedPlayerState(): SavedPlayerState {
+function readSavedPlayerState(initialShuffle: boolean): QueueState {
   try {
     const raw = localStorage.getItem(PLAYER_STATE_KEY);
-    if (!raw) return { currentTrack: null, queue: [], queueIndex: -1 };
-    const parsed = JSON.parse(raw) as Partial<SavedPlayerState>;
-    const queue = Array.isArray(parsed.queue) ? parsed.queue.slice(0, 60) : [];
-    const queueIndex =
-      typeof parsed.queueIndex === 'number' && parsed.queueIndex >= 0 && parsed.queueIndex < queue.length
-        ? parsed.queueIndex
-        : queue.length > 0
-          ? 0
-          : -1;
-    const currentTrack = parsed.currentTrack && parsed.currentTrack.id ? parsed.currentTrack : queue[queueIndex] || null;
-    return { currentTrack, queue, queueIndex };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedPlayerStateV2>;
+      if (parsed.queueState && typeof parsed.queueState === 'object') {
+        const qs = parsed.queueState;
+        return {
+          currentItem: qs.currentItem?.track?.id ? qs.currentItem : null,
+          currentOrigin: qs.currentOrigin ?? null,
+          userQueue: Array.isArray(qs.userQueue) ? qs.userQueue.slice(0, 60) : [],
+          contextTracks: Array.isArray(qs.contextTracks) ? qs.contextTracks.slice(0, 120) : [],
+          originalContext: Array.isArray(qs.originalContext) ? qs.originalContext.slice(0, 120) : [],
+          contextIndex: typeof qs.contextIndex === 'number' ? qs.contextIndex : -1,
+          contextMeta: qs.contextMeta ?? null,
+          autoplayTracks: Array.isArray(qs.autoplayTracks) ? qs.autoplayTracks.slice(0, 40) : [],
+          history: Array.isArray(qs.history) ? qs.history.slice(-30) : [],
+          shuffle: initialShuffle,
+        };
+      }
+    }
+    // Migrate legacy v1 state seamlessly if present
+    const legacyRaw = localStorage.getItem('kepo_player_state_v1');
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as { currentTrack?: Track | null; queue?: Track[]; queueIndex?: number };
+      const track = legacy.currentTrack?.id ? legacy.currentTrack : legacy.queue?.[legacy.queueIndex || 0] || null;
+      if (track) {
+        return startContext(
+          createEmptyQueueState(initialShuffle),
+          track,
+          Array.isArray(legacy.queue) && legacy.queue.length > 0 ? legacy.queue.slice(0, 60) : [track],
+          { type: 'queue', title: 'Queue' },
+        );
+      }
+    }
   } catch {
-    return { currentTrack: null, queue: [], queueIndex: -1 };
+    // ignore corrupt saved state
   }
+  return createEmptyQueueState(initialShuffle);
 }
-
-export type RepeatMode = 'off' | 'all' | 'one';
 
 interface PlayerContextValue {
   currentTrack: Track | null;
   isPlaying: boolean;
   duration: number;
   volume: number;
+  /** Flattened view `[current, ...userQueue, ...upcomingContext, ...autoplay]` for backwards compatibility. */
   queue: Track[];
   queueIndex: number;
+  /** 3-layer isolated buckets */
+  userQueue: QueueItem[];
+  contextTracks: QueueItem[];
+  contextIndex: number;
+  contextMeta: QueueContextMeta | null;
+  autoplayTracks: QueueItem[];
   likedIds: Set<string>;
   isQueueOpen: boolean;
   isRightRailOpen: boolean;
@@ -71,12 +146,16 @@ interface PlayerContextValue {
   isBuffering: boolean;
   resolvedTrackId: string;
   audioQuality: string;
-  playTrack: (track: Track, list?: Track[]) => void;
+  playTrack: (track: Track, list?: Track[], meta?: QueueContextMeta) => void;
   addToQueue: (track: Track) => void;
   addManyToQueue: (tracks: Track[]) => void;
   playNextInQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
   moveInQueue: (fromIndex: number, toIndex: number) => void;
+  removeFromBucket: (bucket: QueueBucket, uid: string) => void;
+  moveInBucket: (bucket: QueueBucket, fromIndex: number, toIndex: number) => void;
+  playFromBucket: (bucket: QueueBucket, uid: string) => void;
+  clearUserQueue: () => void;
   clearQueue: () => void;
   playFromQueue: (index: number) => void;
   toggleQueue: () => void;
@@ -101,12 +180,27 @@ const PlaybackTimeContext = createContext<number>(0);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
-  const initialState = useMemo(() => readSavedPlayerState(), []);
+  const initialShuffle = useMemo(() => {
+    try {
+      return localStorage.getItem('kepo_shuffle') === '1';
+    } catch {
+      return false;
+    }
+  }, []);
+  const initialQueueState = useMemo(() => readSavedPlayerState(initialShuffle), [initialShuffle]);
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(initialState.currentTrack);
-  const [queue, setQueue] = useState<Track[]>(initialState.queue);
-  const [queueIndex, setQueueIndex] = useState(initialState.queueIndex);
+  const [queueState, setQueueStateRaw] = useState<QueueState>(initialQueueState);
+  const queueStateRef = useRef<QueueState>(initialQueueState);
+
+  const commitQueueState = useCallback((next: QueueState) => {
+    queueStateRef.current = next;
+    setQueueStateRaw(next);
+  }, []);
+
+  const currentTrack = queueState.currentItem?.track ?? null;
+
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isRightRailOpen, setIsRightRailOpen] = useState(() => {
     try {
@@ -122,10 +216,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setIsNowPlayingOpenState(open);
     if (open) setIsQueueOpen(false);
   }, []);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(initialState.currentTrack?.duration_sec || 0);
-  const [shuffle, setShuffle] = useState(() => localStorage.getItem('kepo_shuffle') === '1');
+  const [duration, setDuration] = useState(initialQueueState.currentItem?.track.duration_sec || 0);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
     const saved = localStorage.getItem('kepo_repeat');
     return saved === 'all' || saved === 'one' ? saved : 'off';
@@ -190,21 +284,26 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Persist currentTrack & queue across page reloads
+  // Persist 3-layer queue state across refreshes
   useEffect(() => {
     try {
       localStorage.setItem(
         PLAYER_STATE_KEY,
         JSON.stringify({
-          currentTrack,
-          queue: queue.slice(0, 60),
-          queueIndex: queueIndex < 60 ? queueIndex : 0,
-        }),
+          queueState: {
+            ...queueState,
+            userQueue: queueState.userQueue.slice(0, 60),
+            contextTracks: queueState.contextTracks.slice(0, 120),
+            originalContext: queueState.originalContext.slice(0, 120),
+            autoplayTracks: queueState.autoplayTracks.slice(0, 40),
+            history: queueState.history.slice(-30),
+          },
+        } satisfies SavedPlayerStateV2),
       );
     } catch {
       // ignore storage quota errors
     }
-  }, [currentTrack, queue, queueIndex]);
+  }, [queueState]);
 
   // Flush listening seconds when tab closes/hides
   useEffect(() => {
@@ -227,7 +326,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!audioRef.current) {
       audioRef.current = new Audio();
-      // Buffer ahead aggressively so brief Wi-Fi/5G dips don't stop songs mid-playback
       audioRef.current.preload = 'auto';
     }
     const audio = audioRef.current;
@@ -400,7 +498,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const inferBitrate = (url: string) =>
-    url.includes('_320.') ? '320kbps' : url.includes('_160.') ? '160kbps' : url.includes('_96.') ? '96kbps' : 'HQ';
+    url.includes('_320.') ? '320kbps AAC' : url.includes('_160.') ? '160kbps AAC' : url.includes('_96.') ? '96kbps AAC' : 'Original';
 
   const normalizeAudioUrl = (url: string) =>
     url.startsWith('/api/') ? `${API_BASE}${url}` : url;
@@ -476,7 +574,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Seamless mid-song retry: reload -> 160kbps fallback -> fresh /resolve -> auto-skip (max 3x)
+  // Seamless adaptive stall fallback: retry -> 320→160→96 fallback -> fresh /resolve -> auto-skip (max 3x)
   useEffect(() => {
     recoverFnRef.current = async (reason) => {
       const audio = audioRef.current;
@@ -494,10 +592,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
         let nextUrl = activeUrlRef.current;
         if (attempt === 2 && nextUrl.includes('_320.mp4')) {
-          // Drop to 160kbps if 320kbps is choking on slow/flaky mobile data
           nextUrl = nextUrl.replace('_320.mp4', '_160.mp4');
+        } else if (attempt === 3 && nextUrl.includes('_160.mp4')) {
+          nextUrl = nextUrl.replace('_160.mp4', '_96.mp4');
         } else if (attempt >= 2) {
-          // Force re-resolve a fresh URL from bom1 API (replaces stale/expired snapshot URLs)
           const fresh = await resolveAudio(track, true);
           if (reqId !== activeReqRef.current || !shouldPlayRef.current || !audioRef.current) return;
           if (fresh.url) {
@@ -539,12 +637,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       shouldPlayRef.current = true;
       retryCountRef.current = 0;
 
-      // Immediately stop previous audio so no stale track bleeds or overlaps during switch
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
 
-      setCurrentTrack(track);
       setCurrentTime(0);
       setDuration(track.duration_sec || 0);
       setPlaybackError('');
@@ -585,9 +681,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [clearStallTimer, flushListenProgress, recordStream, resolveAudio],
   );
 
-  // Background pre-resolve + pre-buffer the next track's audio bytes for near-gapless transitions
+  // Accurate pre-buffering using 3-layer peek (respects Data Saver / 2G)
   useEffect(() => {
-    const nextTrack = queue[queueIndex + 1];
+    if (!shouldPrebufferNext()) return;
+    const nextTrack = peekNextTrack(queueState, repeatMode);
     if (!nextTrack) return;
     let cancelled = false;
     void resolveAudio(nextTrack).then((entry) => {
@@ -609,92 +706,134 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [queue, queueIndex, resolveAudio]);
+  }, [queueState, repeatMode, resolveAudio]);
+
+  // Flat view for backwards-compatible consumers
+  const flatQueue = useMemo<Track[]>(() => {
+    const items: Track[] = [];
+    if (queueState.currentItem) items.push(queueState.currentItem.track);
+    for (const i of queueState.userQueue) items.push(i.track);
+    for (let idx = Math.max(0, queueState.contextIndex + 1); idx < queueState.contextTracks.length; idx++) {
+      items.push(queueState.contextTracks[idx].track);
+    }
+    for (const i of queueState.autoplayTracks) items.push(i.track);
+    return items;
+  }, [queueState]);
+
+  const flatQueueIndex = queueState.currentItem ? 0 : -1;
 
   const playTrack = useCallback(
-    (track: Track, list?: Track[]) => {
-      if (list && list.length > 0) {
-        setQueue(list);
-        const idx = list.findIndex((t) => t.id === track.id && t.source === track.source);
-        setQueueIndex(idx >= 0 ? idx : 0);
-      } else {
-        setQueue([track]);
-        setQueueIndex(0);
-      }
+    (track: Track, list?: Track[], meta?: QueueContextMeta) => {
+      const next = startContext(queueStateRef.current, track, list, meta);
+      commitQueueState(next);
       void startAudio(track);
     },
-    [startAudio],
+    [commitQueueState, startAudio],
   );
 
   const addToQueue = useCallback((track: Track) => {
-    setQueue((prev) => [...prev, track]);
+    commitQueueState(enqueueUser(queueStateRef.current, [track]));
     showToast(`Added "${track.title}" to queue`);
-  }, [showToast]);
+  }, [commitQueueState, showToast]);
 
   const addManyToQueue = useCallback((tracks: Track[]) => {
     if (!tracks.length) return;
-    setQueue((prev) => [...prev, ...tracks]);
+    commitQueueState(enqueueUser(queueStateRef.current, tracks));
     showToast(`Queued ${tracks.length} tracks`);
-  }, [showToast]);
+  }, [commitQueueState, showToast]);
 
   const playNextInQueue = useCallback(
     (track: Track) => {
-      if (!currentTrack) {
-        playTrack(track);
+      if (!queueStateRef.current.currentItem) {
+        playTrack(track, [track], { type: 'single', title: 'Single Track' });
         return;
       }
-      setQueue((prev) => {
-        const next = [...prev];
-        const insertAt = Math.max(0, queueIndex + 1);
-        next.splice(insertAt, 0, track);
-        return next;
-      });
+      commitQueueState(playNextUser(queueStateRef.current, track));
       showToast(`Playing "${track.title}" next`);
     },
-    [currentTrack, queueIndex, playTrack, showToast],
+    [commitQueueState, playTrack, showToast],
   );
+
+  const removeFromBucket = useCallback((bucket: QueueBucket, uid: string) => {
+    commitQueueState(removeFromBucketEngine(queueStateRef.current, bucket, uid));
+  }, [commitQueueState]);
+
+  const moveInBucket = useCallback((bucket: QueueBucket, fromIndex: number, toIndex: number) => {
+    commitQueueState(moveInBucketEngine(queueStateRef.current, bucket, fromIndex, toIndex));
+  }, [commitQueueState]);
+
+  const playFromBucket = useCallback((bucket: QueueBucket, uid: string) => {
+    const res = jumpToBucketItem(queueStateRef.current, bucket, uid);
+    if (res.action === 'play' && res.track) {
+      commitQueueState(res.state);
+      void startAudio(res.track);
+    }
+  }, [commitQueueState, startAudio]);
+
+  const clearUserQueue = useCallback(() => {
+    commitQueueState(clearUserQueueEngine(queueStateRef.current));
+  }, [commitQueueState]);
+
+  // Legacy flat adapters
+  const resolveFlatIndex = (flatIdx: number): { bucket: QueueBucket; item: QueueItem; bucketIdx: number } | null => {
+    const st = queueStateRef.current;
+    let cursor = st.currentItem ? 1 : 0;
+    if (flatIdx < cursor) return null;
+    if (flatIdx < cursor + st.userQueue.length) {
+      const bucketIdx = flatIdx - cursor;
+      return { bucket: 'user', item: st.userQueue[bucketIdx], bucketIdx };
+    }
+    cursor += st.userQueue.length;
+    const ctxUpcomingStart = Math.max(0, st.contextIndex + 1);
+    const ctxUpcomingLen = Math.max(0, st.contextTracks.length - ctxUpcomingStart);
+    if (flatIdx < cursor + ctxUpcomingLen) {
+      const bucketIdx = ctxUpcomingStart + (flatIdx - cursor);
+      return { bucket: 'context', item: st.contextTracks[bucketIdx], bucketIdx };
+    }
+    cursor += ctxUpcomingLen;
+    if (flatIdx < cursor + st.autoplayTracks.length) {
+      const bucketIdx = flatIdx - cursor;
+      return { bucket: 'autoplay', item: st.autoplayTracks[bucketIdx], bucketIdx };
+    }
+    return null;
+  };
 
   const removeFromQueue = useCallback((index: number) => {
-    setQueue((prev) => prev.filter((_, i) => i !== index));
-    setQueueIndex((prevIdx) => (index < prevIdx ? prevIdx - 1 : prevIdx));
-  }, []);
+    const hit = resolveFlatIndex(index);
+    if (hit) removeFromBucket(hit.bucket, hit.item.uid);
+  }, [removeFromBucket]);
 
   const moveInQueue = useCallback((fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
-    setQueue((prev) => {
-      if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [item] = next.splice(fromIndex, 1);
-      next.splice(toIndex, 0, item);
-      return next;
-    });
-    setQueueIndex((prevIdx) => {
-      if (prevIdx === fromIndex) return toIndex;
-      if (fromIndex < prevIdx && toIndex >= prevIdx) return prevIdx - 1;
-      if (fromIndex > prevIdx && toIndex <= prevIdx) return prevIdx + 1;
-      return prevIdx;
-    });
-  }, []);
+    const a = resolveFlatIndex(fromIndex);
+    const b = resolveFlatIndex(toIndex);
+    if (a && b && a.bucket === b.bucket) {
+      moveInBucket(a.bucket, a.bucketIdx, b.bucketIdx);
+    }
+  }, [moveInBucket]);
 
   const clearQueue = useCallback(() => {
-    if (!currentTrack) {
-      setQueue([]);
-      setQueueIndex(-1);
+    const st = queueStateRef.current;
+    commitQueueState({
+      ...st,
+      userQueue: [],
+      autoplayTracks: [],
+      contextTracks: st.currentItem ? [st.currentItem] : [],
+      originalContext: st.currentItem ? [st.currentItem] : [],
+      contextIndex: st.currentItem ? 0 : -1,
+    });
+  }, [commitQueueState]);
+
+  const playFromQueue = useCallback((index: number) => {
+    if (index === 0 && queueStateRef.current.currentItem) {
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        audioRef.current.play().catch(() => {});
+      }
       return;
     }
-    setQueue([currentTrack]);
-    setQueueIndex(0);
-  }, [currentTrack]);
-
-  const playFromQueue = useCallback(
-    (index: number) => {
-      const target = queue[index];
-      if (!target) return;
-      setQueueIndex(index);
-      startAudio(target);
-    },
-    [queue, startAudio],
-  );
+    const hit = resolveFlatIndex(index);
+    if (hit) playFromBucket(hit.bucket, hit.item.uid);
+  }, [playFromBucket]);
 
   const toggleQueue = useCallback(() => setIsQueueOpen((v) => !v), []);
 
@@ -713,15 +852,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const openLyricsView = useCallback(() => {
     setNowPlayingTab('lyrics');
     setIsNowPlayingOpen(true);
-  }, []);
+  }, [setIsNowPlayingOpen]);
 
   const toggleShuffle = useCallback(() => {
-    setShuffle((prev) => {
-      const next = !prev;
-      localStorage.setItem('kepo_shuffle', next ? '1' : '0');
-      return next;
-    });
-  }, []);
+    const next = setShuffleEnabled(queueStateRef.current, !queueStateRef.current.shuffle);
+    localStorage.setItem('kepo_shuffle', next.shuffle ? '1' : '0');
+    commitQueueState(next);
+  }, [commitQueueState]);
 
   const cycleRepeat = useCallback(() => {
     setRepeatMode((prev) => {
@@ -741,12 +878,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
+    const track = queueStateRef.current.currentItem?.track;
+    if (!audio || !track) return;
     if (audio.paused) {
       shouldPlayRef.current = true;
       retryCountRef.current = 0;
       if (!audio.getAttribute('src')) {
-        void startAudio(currentTrack);
+        void startAudio(track);
         return;
       }
       audio.play().catch(() => {
@@ -757,86 +895,77 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       clearStallTimer();
       audio.pause();
     }
-  }, [clearStallTimer, currentTrack, startAudio]);
+  }, [clearStallTimer, startAudio]);
 
   const playNext = useCallback(async (isManualSkip = true) => {
     if (isManualSkip) {
       recordSkipIfEarly();
     }
-    if (repeatMode === 'one' && currentTrack && audioRef.current && !isManualSkip) {
+    const res = advanceNext(queueStateRef.current, repeatMode, isManualSkip);
+    if (res.action === 'restart' && audioRef.current) {
       flushListenProgress();
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => {});
       return;
     }
-    if (queue.length === 0) return;
-
-    if (shuffle && queue.length > 1) {
-      let randIdx = Math.floor(Math.random() * queue.length);
-      if (randIdx === queueIndex) randIdx = (randIdx + 1) % queue.length;
-      setQueueIndex(randIdx);
-      startAudio(queue[randIdx]);
+    if (res.action === 'play' && res.track) {
+      commitQueueState(res.state);
+      void startAudio(res.track);
       return;
     }
-
-    const nextIdx = queueIndex + 1;
-    if (nextIdx < queue.length) {
-      setQueueIndex(nextIdx);
-      startAudio(queue[nextIdx]);
-      return;
-    }
-
-    if (repeatMode === 'all') {
-      setQueueIndex(0);
-      startAudio(queue[0]);
-      return;
-    }
-
-    // Autoplay Radio when queue ends (uses resolvedTrackId so Deezer-sourced tracks also continue seamlessly)
-    const radioSeedId = resolvedTrackId || (currentTrack?.source === 'jiosaavn' ? currentTrack.id : '');
-    if (autoplay && radioSeedId) {
-      try {
-        const res = await apiRequest<{ tracks: Track[] }>(
-          `/v2/catalog/tracks/${encodeURIComponent(radioSeedId)}/suggestions?limit=15`,
-        );
-        const existingIds = new Set(queue.map((t) => t.id));
-        const fresh = (res.tracks || []).filter((t) => t.audio_url && !existingIds.has(t.id));
-        if (fresh.length > 0) {
-          const newQueue = [...queue, ...fresh];
-          setQueue(newQueue);
-          setQueueIndex(queue.length);
-          startAudio(fresh[0]);
-          return;
+    if (res.action === 'need_autoplay' && autoplay && repeatMode === 'off') {
+      const active = queueStateRef.current.currentItem?.track;
+      const radioSeedId = resolvedTrackId || (active?.source === 'jiosaavn' ? active.id : '');
+      if (radioSeedId) {
+        try {
+          const data = await apiRequest<{ tracks: Track[] }>(
+            `/v2/catalog/tracks/${encodeURIComponent(radioSeedId)}/suggestions?limit=15`,
+          );
+          const candidates = (data.tracks || []).filter((t) => Boolean(t.audio_url));
+          const enriched = appendAutoplayTracks(queueStateRef.current, candidates);
+          if (enriched.autoplayTracks.length > 0) {
+            const after = advanceNext(enriched, 'off', false);
+            if (after.action === 'play' && after.track) {
+              commitQueueState(after.state);
+              void startAudio(after.track);
+              return;
+            }
+          }
+        } catch {
+          // ignore autoplay errors
         }
-      } catch {
-        // ignore autoplay errors
       }
     }
-
     shouldPlayRef.current = false;
     setIsPlaying(false);
-  }, [repeatMode, currentTrack, resolvedTrackId, queue, queueIndex, shuffle, autoplay, startAudio, flushListenProgress, recordSkipIfEarly]);
+  }, [repeatMode, autoplay, resolvedTrackId, commitQueueState, startAudio, flushListenProgress, recordSkipIfEarly]);
 
-  // Wire auto-skip fallback so an unplayable track in a queue/playlist never halts the session
   useEffect(() => {
-    skipFallbackRef.current = queue.length > 1 || autoplay
+    const hasUpcoming =
+      queueState.userQueue.length > 0
+      || queueState.contextIndex + 1 < queueState.contextTracks.length
+      || queueState.autoplayTracks.length > 0
+      || autoplay;
+    skipFallbackRef.current = hasUpcoming
       ? () => {
           void playNext(false);
         }
       : null;
-  }, [queue.length, autoplay, playNext]);
+  }, [queueState, autoplay, playNext]);
 
   const playPrev = useCallback(() => {
-    if (queue.length === 0) return;
     const audio = audioRef.current;
-    if (audio && audio.currentTime > 3) {
+    const elapsed = audio?.currentTime || 0;
+    const res = goPrevious(queueStateRef.current, elapsed);
+    if (res.action === 'restart' && audio) {
       audio.currentTime = 0;
       return;
     }
-    const prevIdx = (queueIndex - 1 + queue.length) % queue.length;
-    setQueueIndex(prevIdx);
-    startAudio(queue[prevIdx]);
-  }, [queue, queueIndex, startAudio]);
+    if (res.action === 'play' && res.track) {
+      commitQueueState(res.state);
+      void startAudio(res.track);
+    }
+  }, [commitQueueState, startAudio]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -861,7 +990,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (audioRef.current) audioRef.current.volume = clamped;
   }, []);
 
-  // Browser Media Session API (Lockscreen & Bluetooth/Hardware keys)
+  // Browser Media Session API
   useEffect(() => {
     if (!currentTrack || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -894,7 +1023,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       if (!currentTrack) return;
       if (e.code === 'Space') {
-        // Never steal Space from focused buttons/links
         if (tag === 'BUTTON' || tag === 'A' || target?.getAttribute('role') === 'button') return;
         e.preventDefault();
         togglePlay();
@@ -958,14 +1086,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       duration,
       volume,
-      queue,
-      queueIndex,
+      queue: flatQueue,
+      queueIndex: flatQueueIndex,
+      userQueue: queueState.userQueue,
+      contextTracks: queueState.contextTracks,
+      contextIndex: queueState.contextIndex,
+      contextMeta: queueState.contextMeta,
+      autoplayTracks: queueState.autoplayTracks,
       likedIds,
       isQueueOpen,
       isRightRailOpen,
       isNowPlayingOpen,
       nowPlayingTab,
-      shuffle,
+      shuffle: queueState.shuffle,
       repeatMode,
       autoplay,
       sleepMinutesLeft,
@@ -979,6 +1112,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playNextInQueue,
       removeFromQueue,
       moveInQueue,
+      removeFromBucket,
+      moveInBucket,
+      playFromBucket,
+      clearUserQueue,
       clearQueue,
       playFromQueue,
       toggleQueue,
@@ -1002,14 +1139,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       duration,
       volume,
-      queue,
-      queueIndex,
+      flatQueue,
+      flatQueueIndex,
+      queueState,
       likedIds,
       isQueueOpen,
       isRightRailOpen,
       isNowPlayingOpen,
       nowPlayingTab,
-      shuffle,
       repeatMode,
       autoplay,
       sleepMinutesLeft,
@@ -1023,6 +1160,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playNextInQueue,
       removeFromQueue,
       moveInQueue,
+      removeFromBucket,
+      moveInBucket,
+      playFromBucket,
+      clearUserQueue,
       clearQueue,
       playFromQueue,
       toggleQueue,

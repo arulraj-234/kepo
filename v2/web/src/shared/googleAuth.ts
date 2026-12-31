@@ -22,7 +22,7 @@ export function startDirectGoogleOAuth(): void {
   }
   if (isEmbeddedAndroidWebView()) {
     throw new Error(
-      'Google blocks sign-in inside embedded Android apps. Sign in with your email/password here instead.'
+      'Google blocks sign-in inside embedded Android WebViews (Custom Tabs/Capacitor Browser required). Use email/password for now.'
     );
   }
   const state = crypto.randomUUID();

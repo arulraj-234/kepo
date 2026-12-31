@@ -10,7 +10,6 @@ import {
   Moon,
   Pause,
   Play,
-  Radio,
   Repeat,
   Repeat1,
   Share2,
@@ -24,12 +23,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
-import { EqualizerBars } from '../../shared/components/EqualizerBars';
 import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
-
-type PanelTab = 'lyrics' | 'queue' | null;
+import { UpNextSections } from './UpNextSections';
 
 function SlimSlider({
   value,
@@ -84,7 +81,11 @@ export function NowPlayingModal({
     duration,
     volume,
     queue,
-    queueIndex,
+    userQueue,
+    contextTracks,
+    contextIndex,
+    contextMeta,
+    autoplayTracks,
     likedIds,
     isNowPlayingOpen,
     nowPlayingTab: tab,
@@ -99,10 +100,12 @@ export function NowPlayingModal({
     togglePlay,
     playNext,
     playPrev,
-    playFromQueue,
+    playFromBucket,
+    removeFromBucket,
+    moveInBucket,
+    clearUserQueue,
     toggleShuffle,
     cycleRepeat,
-    toggleAutoplay,
     setSleepTimer,
     seek,
     setVolume,
@@ -717,41 +720,21 @@ export function NowPlayingModal({
                   <p className="text-xs text-white/45 mt-1">Enjoy the music — lyrics aren&apos;t available yet.</p>
                 </div>
               )
-            ) : queue.length === 0 ? (
-              <p className="text-sm text-white/55 py-10 text-center">Your queue is empty.</p>
             ) : (
-              <div className="space-y-1 py-2">
-                {queue.map((t, idx) => {
-                  const active = idx === queueIndex;
-                  return (
-                    <button
-                      key={`${t.source}:${t.id}:${idx}`}
-                      type="button"
-                      onClick={() => playFromQueue(idx)}
-                      className={`w-full flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
-                        active ? 'bg-white/14' : 'hover:bg-white/[0.08]'
-                      }`}
-                    >
-                      <span className="w-5 text-center font-mono text-xs text-white/50 shrink-0 flex items-center justify-center">
-                        {active ? <EqualizerBars playing={isPlaying} /> : idx + 1}
-                      </span>
-                      <img
-                        src={t.cover_url}
-                        alt={t.title}
-                        className="w-11 h-11 rounded-md object-cover shrink-0 shadow-md"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-sm font-semibold truncate ${active ? 'text-white' : 'text-white/90'}`}>
-                          {t.title}
-                        </p>
-                        <p className="text-xs text-white/55 truncate mt-0.5">{t.artist_name}</p>
-                      </div>
-                      <span className="font-mono text-xs text-white/45 tabular-nums shrink-0">
-                        {formatDuration(t.duration_sec)}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="py-2">
+                <UpNextSections
+                  userQueue={userQueue}
+                  contextTracks={contextTracks}
+                  contextIndex={contextIndex}
+                  contextMeta={contextMeta}
+                  autoplayTracks={autoplayTracks}
+                  autoplayEnabled={autoplay}
+                  repeatMode={repeatMode}
+                  onPlayItem={playFromBucket}
+                  onRemoveItem={removeFromBucket}
+                  onMoveItem={moveInBucket}
+                  onClearUserQueue={clearUserQueue}
+                />
               </div>
             )}
           </div>
@@ -781,21 +764,11 @@ export function NowPlayingModal({
 
         {/* 3-Column Transport Row */}
         <div className="grid grid-cols-3 items-center gap-3">
-          {/* Left: Autoplay toggle (keeps playing similar songs after queue ends) */}
+          {/* Left: Context indicator (Autoplay moved cleanly into Settings → Playback) */}
           <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={toggleAutoplay}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
-                autoplay
-                  ? 'bg-white/16 text-white hover:bg-white/22'
-                  : 'text-white/55 hover:text-white hover:bg-white/10'
-              }`}
-              title="Keep playing similar songs when your queue ends"
-            >
-              <Radio className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Autoplay</span>
-            </button>
+            <span className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.14em] text-white/45 truncate">
+              {contextMeta?.title ? contextMeta.title : 'Now Playing'}
+            </span>
           </div>
 
           {/* Center: Crisp Pure White Play/Pause */}

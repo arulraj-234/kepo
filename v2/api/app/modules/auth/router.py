@@ -1,6 +1,8 @@
 import asyncio
+import hashlib
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 import asyncpg
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -58,14 +60,39 @@ class GoogleOAuthBody(BaseModel):
 
 
 class UpdateProfileBody(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=30, pattern=r"^[A-Za-z0-9_]+$")
     first_name: str = Field(default="", max_length=60)
     last_name: str = Field(default="", max_length=60)
+    avatar_url: str | None = Field(default=None, max_length=500)
     streaming_quality: str = Field(default="high", pattern=r"^(auto|low|medium|high)$")
+
+
+class ForgotPasswordBody(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResetPasswordBody(BaseModel):
+    token: str = Field(min_length=16, max_length=200)
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 class ChangePasswordBody(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=6, max_length=128)
+
+
+_MONOGRAM_RE = re.compile(r"^monogram:#[0-9a-fA-F]{6}$")
+
+
+def _validate_avatar_url(val: str) -> str:
+    cleaned = val.strip()
+    if not cleaned:
+        return ""
+    if _MONOGRAM_RE.match(cleaned):
+        return cleaned
+    if cleaned.startswith("https://") or cleaned.startswith("http://"):
+        return cleaned
+    raise HTTPException(status_code=400, detail="Avatar must be a valid URL or monogram badge")
 
 
 def _user_dict(row) -> dict:
@@ -135,9 +162,33 @@ async def login(body: LoginBody):
             body.login_id.lower(),
             body.login_id,
         )
-    if not row or not await asyncio.to_thread(verify_password, body.password, row["password_hash"]):
+    if not row:
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    token = create_access_token(str(row["id"]), row["email"], row["role"])
+    if not await asyncio.to_thread(verify_password, body.password, row["password_hash"]):
+        # Helpful message when an OAuth-only account tries password login
+        try:
+            async with pool.acquire() as conn:
+                provider = await conn.fetchval(
+                    "SELECT auth_provider FROM users WHERE id = $1::uuid",
+                    row["id"],
+                )
+            if provider == "google":
+                raise HTTPException(
+                    status_code=401,
+                    detail="This account uses Google Sign-In. Continue with Google to log in.",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    tv = 0
+    try:
+        async with pool.acquire() as conn:
+            tv = int(await conn.fetchval("SELECT token_version FROM users WHERE id = $1::uuid", row["id"]) or 0)
+    except Exception:
+        tv = 0
+    token = create_access_token(str(row["id"]), row["email"], row["role"], tv)
     return {"token": token, "user": _user_dict(row)}
 
 
@@ -183,6 +234,13 @@ async def _find_or_create_oauth_user(
                 last_name,
                 avatar_url,
             )
+            try:
+                await conn.execute(
+                    "UPDATE users SET auth_provider = 'google' WHERE id = $1::uuid",
+                    row["id"],
+                )
+            except Exception:
+                pass
     return row
 
 
@@ -302,17 +360,33 @@ async def update_profile(body: UpdateProfileBody, current_user: dict = Depends(g
     if not pool:
         raise HTTPException(status_code=503, detail="Database not configured")
     uid = current_user["sub"]
+    avatar_val = _validate_avatar_url(body.avatar_url) if body.avatar_url is not None else None
     async with pool.acquire() as conn:
+        if body.username is not None:
+            taken = await conn.fetchval(
+                "SELECT 1 FROM users WHERE username = $1 AND id <> $2::uuid",
+                body.username,
+                uid,
+            )
+            if taken:
+                raise HTTPException(status_code=409, detail="Username is already taken")
         row = await conn.fetchrow(
             """
             UPDATE users
-            SET first_name = $1, last_name = $2, streaming_quality = $3, updated_at = now()
-            WHERE id = $4::uuid
+            SET username = COALESCE($1, username),
+                first_name = $2,
+                last_name = $3,
+                avatar_url = COALESCE($4, avatar_url),
+                streaming_quality = $5,
+                updated_at = now()
+            WHERE id = $6::uuid
             RETURNING id, username, email, role, first_name, last_name,
                       avatar_url, streaming_quality, onboarding_completed
             """,
+            body.username,
             body.first_name.strip(),
             body.last_name.strip(),
+            avatar_val,
             body.streaming_quality,
             uid,
         )
@@ -322,6 +396,116 @@ async def update_profile(body: UpdateProfileBody, current_user: dict = Depends(g
     catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
     catalog_cache.delete(f"tastes:{uid}")
     return {"user": _user_dict(row)}
+
+
+@router.post("/logout-all")
+async def logout_all_devices(current_user: dict = Depends(get_current_user)):
+    """Increment `token_version` to revoke every older JWT and issue a fresh token for this device."""
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    uid = current_user["sub"]
+    try:
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE users
+                SET token_version = COALESCE(token_version, 0) + 1, updated_at = now()
+                WHERE id = $1::uuid
+                RETURNING id, email, role, token_version
+                """,
+                uid,
+            )
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Run v2/api/sql/004_auth_profile.sql on Supabase to enable multi-device sign-out.",
+        )
+    if not row:
+        raise HTTPException(status_code=404, detail="User not found")
+    fresh = create_access_token(str(row["id"]), row["email"], row["role"], int(row["token_version"]))
+    return {"success": True, "token": fresh}
+
+
+@router.post("/forgot-password")
+async def forgot_password(body: ForgotPasswordBody):
+    settings = get_settings()
+    if not settings.resend_api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset emails aren't configured yet (missing RESEND_API_KEY).",
+        )
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    email = body.email.strip().lower()
+    async with pool.acquire() as conn:
+        user = await conn.fetchrow("SELECT id, email FROM users WHERE email = $1", email)
+        if user:
+            raw_token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            expires = datetime.now(timezone.utc) + timedelta(hours=1)
+            await conn.execute(
+                """
+                INSERT INTO password_resets (user_id, token_hash, expires_at)
+                VALUES ($1::uuid, $2, $3)
+                """,
+                user["id"],
+                token_hash,
+                expires,
+            )
+            reset_url = f"{settings.app_base_url.rstrip('/')}/login?reset={raw_token}"
+            try:
+                client = _get_oauth_client()
+                await client.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {settings.resend_api_key}"},
+                    json={
+                        "from": settings.resend_from_email,
+                        "to": [user["email"]],
+                        "subject": "Reset your Kepo password",
+                        "text": f"Reset your Kepo password (expires in 1 hour): {reset_url}",
+                    },
+                )
+            except Exception:
+                raise HTTPException(status_code=502, detail="Could not send reset email right now.")
+    return {"success": True, "message": "If an account exists for that email, a reset link has been sent."}
+
+
+@router.post("/reset-password")
+async def reset_password(body: ResetPasswordBody):
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    token_hash = hashlib.sha256(body.token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, user_id, expires_at, used_at
+            FROM password_resets
+            WHERE token_hash = $1
+            """,
+            token_hash,
+        )
+        if not row or row["used_at"] is not None or row["expires_at"] < now:
+            raise HTTPException(status_code=400, detail="Reset link is invalid or expired")
+        new_hash = await asyncio.to_thread(hash_password, body.new_password)
+        async with conn.transaction():
+            await conn.execute(
+                """
+                UPDATE users
+                SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = now()
+                WHERE id = $2::uuid
+                """,
+                new_hash,
+                row["user_id"],
+            )
+            await conn.execute(
+                "UPDATE password_resets SET used_at = now() WHERE id = $1",
+                row["id"],
+            )
+    return {"success": True}
 
 
 @router.post("/change-password")

@@ -1,7 +1,11 @@
 /**
  * Kepo Web Audio API Engine:
+ * - Automatic negative preamp headroom (prevents digital clipping when boosting EQ bands)
  * - 5-band equalizer (60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
- * - Spotify-style loudness normalization (DynamicsCompressorNode)
+ * - Gentle loudness normalization (DynamicsCompressorNode tuned for acoustic dynamics)
+ * - Transparent safety limiter when EQ boosts are active with normalization off
+ * - Clean bypass of filter/compressor nodes when EQ is flat and normalization is off
+ * - AudioContext({ latencyHint: 'playback' }) for glitch-free listening
  * - Real-time AnalyserNode for live spectrum visualizers
  * Persists user preferences in localStorage.
  */
@@ -42,6 +46,33 @@ export interface EqSettings {
   normalize: boolean;
 }
 
+export interface AudioDiagnostics {
+  sampleRate: number | null;
+  preampDb: number;
+  bypassed: boolean;
+  normalize: boolean;
+  state: AudioContextState | 'inactive';
+  latencyHint: string;
+}
+
+/**
+ * Pure helper: computes negative preamp gain in dB to protect headroom
+ * against digital clipping whenever any EQ band has positive boost.
+ */
+export function computePreampDb(gains: readonly number[]): number {
+  const maxBoost = gains.reduce((max, g) => (g > max ? g : max), 0);
+  if (maxBoost <= 0) return 0;
+  return -Math.min(12, Math.round(maxBoost * 10) / 10);
+}
+
+export function isEqFlat(gains: readonly number[]): boolean {
+  return gains.every((g) => Math.abs(g) < 0.01);
+}
+
+export function dbToLinear(db: number): number {
+  return Math.pow(10, db / 20);
+}
+
 export function loadEqSettings(): EqSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -70,8 +101,10 @@ export function saveEqSettings(settings: EqSettings): void {
 class KepoAudioEngine {
   private ctx: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
+  private preamp: GainNode | null = null;
   private filters: BiquadFilterNode[] = [];
   private compressor: DynamicsCompressorNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private attachedEl: HTMLAudioElement | null = null;
   private settings: EqSettings = loadEqSettings();
@@ -85,38 +118,58 @@ class KepoAudioEngine {
       return;
     }
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) {
         this.disabled = true;
         return;
       }
-      const ctx = new AudioCtx();
+      let ctx: AudioContext;
+      try {
+        ctx = new AudioCtx({ latencyHint: 'playback' });
+      } catch {
+        ctx = new AudioCtx();
+      }
       const source = ctx.createMediaElementSource(audio);
+
+      const preamp = ctx.createGain();
+      preamp.gain.value = dbToLinear(computePreampDb(this.settings.gains));
+
       const filters = EQ_BANDS.map((band, idx) => {
         const node = ctx.createBiquadFilter();
         node.type = band.type;
         node.frequency.value = band.freq;
-        node.Q.value = band.type === 'peaking' ? 1.1 : 0.7;
+        node.Q.value = band.type === 'peaking' ? 1.0 : 0.707;
         node.gain.value = this.settings.gains[idx] ?? 0;
         return node;
       });
+
+      // Gentler loudness normalization to preserve acoustic/classical dynamics
       const compressor = ctx.createDynamicsCompressor();
-      // Subtle Spotify-style loudness normalization (gentler dynamic peaks)
-      compressor.threshold.value = -18;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 3;
-      compressor.attack.value = 0.005;
-      compressor.release.value = 0.18;
+      compressor.threshold.value = -12;
+      compressor.knee.value = 24;
+      compressor.ratio.value = 2;
+      compressor.attack.value = 0.008;
+      compressor.release.value = 0.22;
+
+      // Transparent peak limiter at -0.5 dBFS when EQ boosts are active without normalization
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -0.5;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.001;
+      limiter.release.value = 0.05;
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
       analyser.smoothingTimeConstant = 0.8;
 
-      // Chain: source -> filters -> (compressor if normalized) -> analyser -> destination
       this.ctx = ctx;
       this.source = source;
+      this.preamp = preamp;
       this.filters = filters;
       this.compressor = compressor;
+      this.limiter = limiter;
       this.analyser = analyser;
       this.attachedEl = audio;
       this.rewire();
@@ -129,22 +182,37 @@ class KepoAudioEngine {
   }
 
   private rewire(): void {
-    if (!this.source || !this.ctx || !this.analyser || !this.compressor) return;
+    if (!this.source || !this.preamp || !this.ctx || !this.analyser || !this.compressor || !this.limiter) return;
     try {
       this.source.disconnect();
+      this.preamp.disconnect();
       this.filters.forEach((f) => f.disconnect());
       this.compressor.disconnect();
+      this.limiter.disconnect();
       this.analyser.disconnect();
 
+      const flat = isEqFlat(this.settings.gains);
       let current: AudioNode = this.source;
-      for (const f of this.filters) {
-        current.connect(f);
-        current = f;
+
+      if (!flat || this.settings.normalize) {
+        if (!flat) {
+          current.connect(this.preamp);
+          current = this.preamp;
+          for (const f of this.filters) {
+            current.connect(f);
+            current = f;
+          }
+        }
+        if (this.settings.normalize) {
+          current.connect(this.compressor);
+          current = this.compressor;
+        } else if (!flat && computePreampDb(this.settings.gains) < 0) {
+          current.connect(this.limiter);
+          current = this.limiter;
+        }
       }
-      if (this.settings.normalize) {
-        current.connect(this.compressor);
-        current = this.compressor;
-      }
+
+      // Clean bypass when flat & normalize=false: source -> analyser -> destination
       current.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
     } catch {
@@ -165,13 +233,27 @@ class KepoAudioEngine {
   updateSettings(next: EqSettings): void {
     this.settings = next;
     saveEqSettings(next);
-    if (this.ctx && this.filters.length === 5) {
+    if (this.ctx && this.preamp && this.filters.length === 5) {
       const now = this.ctx.currentTime;
+      const preampLinear = dbToLinear(computePreampDb(next.gains));
+      this.preamp.gain.setTargetAtTime(preampLinear, now, 0.02);
       next.gains.forEach((g, idx) => {
         this.filters[idx].gain.setTargetAtTime(g, now, 0.02);
       });
       this.rewire();
     }
+  }
+
+  getDiagnostics(): AudioDiagnostics {
+    const flat = isEqFlat(this.settings.gains);
+    return {
+      sampleRate: this.ctx?.sampleRate ?? null,
+      preampDb: computePreampDb(this.settings.gains),
+      bypassed: flat && !this.settings.normalize,
+      normalize: this.settings.normalize,
+      state: this.ctx ? this.ctx.state : 'inactive',
+      latencyHint: 'playback',
+    };
   }
 
   getFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {

@@ -249,7 +249,7 @@ export function LibraryPage() {
                 isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                 isPlaying={isPlaying}
                 isLiked={likedIds.has(`${track.source}:${track.id}`)}
-                onPlay={() => playTrack(track, likesQuery.data!.tracks)}
+                onPlay={() => playTrack(track, likesQuery.data!.tracks, { type: 'likes', title: 'Liked Tracks' })}
                 onToggleLike={() => toggleLike(track)}
               />
             ))}

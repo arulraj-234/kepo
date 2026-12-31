@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     sentry_dsn: str = ""
     youtube_api_key: str = ""
+    resend_api_key: str = ""
+    resend_from_email: str = "Kepo <onboarding@resend.dev>"
+    app_base_url: str = "https://kepo-kappa.vercel.app"
 
     @property
     def saavn_base(self) -> str:

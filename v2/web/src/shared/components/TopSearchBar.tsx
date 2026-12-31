@@ -148,7 +148,7 @@ export function TopSearchBar() {
                         key={`${track.source}:${track.id}`}
                         type="button"
                         onClick={() => {
-                          playTrack(track, results?.tracks ?? [track]);
+                          playTrack(track, [track], { type: 'single', title: 'Single Track' });
                           setOpen(false);
                         }}
                         className="group w-full flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-white/[0.08] text-left transition-colors cursor-pointer"

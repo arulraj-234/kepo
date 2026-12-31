@@ -29,6 +29,21 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('reset') ? 'reset' : 'login';
+    } catch {
+      return 'login';
+    }
+  });
+  const [resetToken] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('reset') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [resetMsg, setResetMsg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -73,15 +88,19 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
 
   const openLogin = () => {
     setError('');
+    setResetMsg('');
     setShowPw(false);
+    setAuthMode(resetToken ? 'reset' : 'login');
     setLoginOpen(true);
   };
 
   const closeLogin = () => {
     setLoginOpen(false);
     setError('');
+    setResetMsg('');
     setShowPw(false);
     setPassword('');
+    setAuthMode('login');
     if (defaultLoginOpen) {
       navigate('/', { replace: true });
     }
@@ -132,6 +151,45 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
       else navigate(res.user.onboarding_completed ? '/discover' : '/onboarding', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setResetMsg('');
+    try {
+      const res = await apiRequest<{ message: string }>('/v2/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: loginId.trim() }),
+      });
+      setResetMsg(res.message || 'Check your email for a reset link.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send reset email');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setResetMsg('');
+    try {
+      await apiRequest('/v2/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: resetToken, new_password: password }),
+      });
+      setPassword('');
+      setAuthMode('login');
+      setResetMsg('Password updated — you can now sign in.');
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid or expired reset link');
     } finally {
       setLoading(false);
     }
@@ -323,8 +381,20 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
           <div className="w-full max-w-sm rounded-3xl bg-[#111114]/98 text-white border border-white/[0.12] p-7 shadow-2xl space-y-5 animate-blur-fade">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 id="kepo-login-title" className="text-xl font-bold tracking-tight">Sign in to Kepo</h2>
-                <p className="text-xs text-brand-muted mt-1">Sync your likes, playlists, and listening stats.</p>
+                <h2 id="kepo-login-title" className="text-xl font-bold tracking-tight">
+                  {authMode === 'forgot'
+                    ? 'Reset password'
+                    : authMode === 'reset'
+                      ? 'Set a new password'
+                      : 'Sign in to Kepo'}
+                </h2>
+                <p className="text-xs text-brand-muted mt-1">
+                  {authMode === 'forgot'
+                    ? 'Enter your account email and we will send a reset link.'
+                    : authMode === 'reset'
+                      ? 'Choose a strong password for your account.'
+                      : 'Sync your likes, playlists, and listening stats.'}
+                </p>
               </div>
               <button
                 type="button"
@@ -341,78 +411,161 @@ export function LandingPage({ defaultLoginOpen = false }: { defaultLoginOpen?: b
                 {error}
               </p>
             )}
-
-            {(isDirectGoogleConfigured || isOAuthConfigured) && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleGoogle}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-                >
-                  <GoogleIcon />
-                  Continue with Google
-                </button>
-                <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-brand-muted">
-                  <span className="h-px flex-1 bg-white/[0.08]" />
-                  or
-                  <span className="h-px flex-1 bg-white/[0.08]" />
-                </div>
-              </>
+            {resetMsg && (
+              <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3.5 py-2.5">
+                {resetMsg}
+              </p>
             )}
 
-            <form onSubmit={onSubmit} className="space-y-3">
-              <div>
-                <label htmlFor="kepo-login-id" className="sr-only">Email or username</label>
+            {authMode === 'forgot' ? (
+              <form onSubmit={onForgotSubmit} className="space-y-3">
                 <input
-                  id="kepo-login-id"
-                  type="text"
+                  type="email"
                   required
                   autoFocus
-                  autoComplete="username"
-                  placeholder="Email or username"
+                  placeholder="Account email"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
                   className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30 transition-colors"
                 />
-              </div>
-
-              <div className="relative">
-                <label htmlFor="kepo-login-pw" className="sr-only">Password</label>
-                <input
-                  id="kepo-login-pw"
-                  type={showPw ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 pr-10 text-sm text-white outline-none focus:border-white/30 transition-colors"
-                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {loading ? 'Sending...' : 'Send Reset Link'}
+                </button>
                 <button
                   type="button"
-                  onClick={() => setShowPw((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-muted hover:text-white cursor-pointer"
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                    setResetMsg('');
+                  }}
+                  className="w-full text-xs text-brand-muted hover:text-white cursor-pointer"
                 >
-                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  Back to Sign In
                 </button>
-              </div>
+              </form>
+            ) : authMode === 'reset' ? (
+              <form onSubmit={onResetSubmit} className="space-y-3">
+                <div className="relative">
+                  <input
+                    type={showPw ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoFocus
+                    placeholder="New password (min 6 chars)"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 pr-10 text-sm text-white outline-none focus:border-white/30 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-muted hover:text-white cursor-pointer"
+                    aria-label={showPw ? 'Hide password' : 'Show password'}
+                  >
+                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {loading ? 'Updating...' : 'Save New Password'}
+                </button>
+              </form>
+            ) : (
+              <>
+                {(isDirectGoogleConfigured || isOAuthConfigured) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleGoogle}
+                      className="w-full py-2.5 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <GoogleIcon />
+                      Continue with Google
+                    </button>
+                    <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-brand-muted">
+                      <span className="h-px flex-1 bg-white/[0.08]" />
+                      or
+                      <span className="h-px flex-1 bg-white/[0.08]" />
+                    </div>
+                  </>
+                )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                {loading ? 'Signing in...' : 'Sign In'}
-              </button>
-            </form>
+                <form onSubmit={onSubmit} className="space-y-3">
+                  <div>
+                    <label htmlFor="kepo-login-id" className="sr-only">Email or username</label>
+                    <input
+                      id="kepo-login-id"
+                      type="text"
+                      required
+                      autoFocus
+                      autoComplete="username"
+                      placeholder="Email or username"
+                      value={loginId}
+                      onChange={(e) => setLoginId(e.target.value)}
+                      className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30 transition-colors"
+                    />
+                  </div>
 
-            <p className="text-xs text-brand-muted text-center">
-              New to Kepo?{' '}
-              <Link to="/register" className="text-white font-semibold hover:underline">
-                Create an account
-              </Link>
-            </p>
+                  <div className="relative">
+                    <label htmlFor="kepo-login-pw" className="sr-only">Password</label>
+                    <input
+                      id="kepo-login-pw"
+                      type={showPw ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      placeholder="Password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full bg-white/[0.05] border border-white/[0.1] rounded-xl px-4 py-3 pr-10 text-sm text-white outline-none focus:border-white/30 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-muted hover:text-white cursor-pointer"
+                      aria-label={showPw ? 'Hide password' : 'Show password'}
+                    >
+                      {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('forgot');
+                        setError('');
+                        setResetMsg('');
+                      }}
+                      className="text-[11px] text-brand-muted hover:text-white cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {loading ? 'Signing in...' : 'Sign In'}
+                  </button>
+                </form>
+
+                <p className="text-xs text-brand-muted text-center">
+                  New to Kepo?{' '}
+                  <Link to="/register" className="text-white font-semibold hover:underline">
+                    Create an account
+                  </Link>
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}

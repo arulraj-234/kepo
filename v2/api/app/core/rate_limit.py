@@ -11,6 +11,8 @@ RATE_LIMIT_RULES: tuple[tuple[str, int, int], ...] = (
     ("/v2/auth/login", 15, 60),
     ("/v2/auth/register", 8, 60),
     ("/v2/auth/change-password", 8, 60),
+    ("/v2/auth/forgot-password", 5, 60),
+    ("/v2/auth/reset-password", 8, 60),
     ("/api/issues", 10, 60),
     ("/v2/catalog/resolve", 45, 60),
     ("/v2/catalog/search", 90, 60),

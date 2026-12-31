@@ -21,8 +21,13 @@ export function RightRailPanel() {
   const {
     currentTrack,
     isPlaying,
-    queue,
-    queueIndex,
+    userQueue,
+    contextTracks,
+    contextIndex,
+    contextMeta,
+    autoplayTracks,
+    autoplay,
+    repeatMode,
     likedIds,
     isRightRailOpen,
     resolvedTrackId,
@@ -30,7 +35,7 @@ export function RightRailPanel() {
     toggleLike,
     togglePlay,
     openLyricsView,
-    playFromQueue,
+    playFromBucket,
   } = usePlayer();
 
   const [mode, setMode] = useState<VisualMode>('art');
@@ -167,7 +172,11 @@ export function RightRailPanel() {
   if (!isRightRailOpen || !currentTrack) return null;
 
   const isLiked = likedIds.has(`${currentTrack.source}:${currentTrack.id}`);
-  const upNext = queue.slice(queueIndex + 1, queueIndex + 4);
+  const upNextItems = [
+    ...userQueue.map((item) => ({ bucket: 'user' as const, item })),
+    ...contextTracks.slice(Math.max(0, contextIndex + 1)).map((item) => ({ bucket: 'context' as const, item })),
+    ...(repeatMode === 'off' ? autoplayTracks.map((item) => ({ bucket: 'autoplay' as const, item })) : []),
+  ].slice(0, 3);
   const videoId = videoQuery.data?.available ? videoQuery.data.video_id : null;
 
   return (
@@ -375,40 +384,50 @@ export function RightRailPanel() {
         )}
 
         {/* Up Next Peek */}
-        {upNext.length > 0 && (
+        {upNextItems.length > 0 ? (
           <div className="rounded-2xl bg-[#18181c] border border-white/[0.05] p-3.5 space-y-2">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-brand-muted">
+              {userQueue.length > 0
+                ? 'Playing next'
+                : contextMeta?.title && contextIndex + 1 < contextTracks.length
+                  ? `Next from ${contextMeta.title}`
+                  : 'Next · Autoplay'}
+            </p>
+            <div className="space-y-1">
+              {upNextItems.map(({ bucket, item }) => (
+                <button
+                  key={item.uid}
+                  type="button"
+                  onClick={() => playFromBucket(bucket, item.uid)}
+                  className="group w-full flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
+                >
+                  <div className="relative w-9 h-9 rounded-md overflow-hidden shrink-0 bg-white/[0.06]">
+                    <img src={item.track.cover_url} alt="" className="w-full h-full object-cover" />
+                    <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                      <Play className="w-3 h-3 text-white fill-current ml-0.5" />
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-white truncate">{item.track.title}</p>
+                    <p className="text-[10px] text-brand-muted truncate">{item.track.artist_name}</p>
+                  </div>
+                  <span className="font-mono text-[10px] text-brand-muted tabular-nums shrink-0">
+                    {formatDuration(item.track.duration_sec)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : autoplay && repeatMode === 'off' ? (
+          <div className="rounded-2xl bg-[#18181c] border border-white/[0.05] px-3.5 py-3">
             <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-brand-muted">
               Next in queue
             </p>
-            <div className="space-y-1">
-              {upNext.map((t, offset) => {
-                const targetIdx = queueIndex + 1 + offset;
-                return (
-                  <button
-                    key={`${t.source}:${t.id}:${targetIdx}`}
-                    type="button"
-                    onClick={() => playFromQueue(targetIdx)}
-                    className="group w-full flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
-                  >
-                    <div className="relative w-9 h-9 rounded-md overflow-hidden shrink-0 bg-white/[0.06]">
-                      <img src={t.cover_url} alt="" className="w-full h-full object-cover" />
-                      <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        <Play className="w-3 h-3 text-white fill-current ml-0.5" />
-                      </span>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-white truncate">{t.title}</p>
-                      <p className="text-[10px] text-brand-muted truncate">{t.artist_name}</p>
-                    </div>
-                    <span className="font-mono text-[10px] text-brand-muted tabular-nums shrink-0">
-                      {formatDuration(t.duration_sec)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <p className="text-[11px] text-brand-muted mt-1">
+              Autoplay will queue similar tracks when this song ends.
+            </p>
           </div>
-        )}
+        ) : null}
       </div>
     </aside>
   );

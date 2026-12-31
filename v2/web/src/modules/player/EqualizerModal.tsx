@@ -73,6 +73,7 @@ export function EqualizerModal({
   onClose: () => void;
 }) {
   const [eq, setEq] = useState<EqSettings>(() => audioEngine.getSettings());
+  const diagnostics = audioEngine.getDiagnostics();
 
   useEffect(() => {
     if (!open) return;
@@ -195,26 +196,35 @@ export function EqualizerModal({
         </div>
 
         {/* Volume Normalization Toggle + Reset */}
-        <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={eq.normalize}
-              onChange={toggleNormalize}
-              className="accent-white w-4 h-4 rounded cursor-pointer"
-            />
-            <div>
-              <p className="text-xs font-semibold text-white">Normalize volume</p>
-              <p className="text-[10px] text-brand-muted">Balances loud &amp; quiet tracks</p>
-            </div>
-          </label>
-          <button
-            type="button"
-            onClick={() => applyPreset('flat')}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold text-brand-muted hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" /> Reset
-          </button>
+        <div className="space-y-3 pt-3 border-t border-white/[0.08]">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={eq.normalize}
+                onChange={toggleNormalize}
+                className="accent-white w-4 h-4 rounded cursor-pointer"
+              />
+              <div>
+                <p className="text-xs font-semibold text-white">Normalize volume</p>
+                <p className="text-[10px] text-brand-muted">Gentle dynamic leveling (-12 dB, 2:1)</p>
+              </div>
+            </label>
+            <button
+              type="button"
+              onClick={() => applyPreset('flat')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold text-brand-muted hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-brand-muted">
+            <span>
+              {diagnostics.bypassed ? 'DSP: Bypassed (clean path)' : `Preamp: ${diagnostics.preampDb} dB`}
+            </span>
+            {diagnostics.sampleRate && <span>{(diagnostics.sampleRate / 1000).toFixed(1)} kHz</span>}
+            <span>Latency: {diagnostics.latencyHint}</span>
+          </div>
         </div>
       </div>
     </div>,

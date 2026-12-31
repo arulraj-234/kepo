@@ -57,13 +57,14 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str, role: str) -> str:
+def create_access_token(user_id: str, email: str, role: str, token_version: int = 0) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "email": email,
         "role": role,
+        "tv": int(token_version or 0),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=settings.jwt_expire_days)).timestamp()),
     }
@@ -81,6 +82,30 @@ def decode_token(token: str) -> dict[str, Any]:
         )
 
 
+async def _verify_token_version(payload: dict[str, Any]) -> None:
+    """Reject revoked tokens when `users.token_version` exists (graceful if migration not yet applied)."""
+    from app.core.db import get_pool
+    pool = get_pool()
+    if not pool or not payload.get("sub"):
+        return
+    try:
+        async with pool.acquire() as conn:
+            db_tv = await conn.fetchval(
+                "SELECT token_version FROM users WHERE id = $1::uuid",
+                payload["sub"],
+            )
+    except Exception:
+        # Column not migrated yet or transient DB error — do not lock users out
+        return
+    if db_tv is None:
+        return
+    if int(payload.get("tv", 0)) < int(db_tv):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired — please sign in again",
+        )
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:
@@ -89,7 +114,9 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
         )
-    return decode_token(credentials.credentials)
+    payload = decode_token(credentials.credentials)
+    await _verify_token_version(payload)
+    return payload
 
 
 async def get_optional_user(

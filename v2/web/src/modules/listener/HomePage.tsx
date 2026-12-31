@@ -71,7 +71,7 @@ export function HomePage() {
     apiRequest<{ track: Track }>(`/v2/catalog/tracks/${encodeURIComponent(playParam)}`)
       .then((res) => {
         if (cancelled || !res.track) return;
-        playTrack(res.track, [res.track]);
+        playTrack(res.track, [res.track], { type: 'single', title: 'Shared Track' });
         setIsNowPlayingOpen(true);
       })
       .catch(() => {
@@ -145,7 +145,7 @@ export function HomePage() {
         subtitle: t.artist_name || 'Recent',
         image: t.cover_url,
         isActive: currentTrack?.id === t.id && currentTrack?.source === t.source,
-        onClick: () => playTrack(t, recentTracks),
+        onClick: () => playTrack(t, recentTracks, { type: 'recent', title: 'Jump Back In' }),
       });
     }
 
@@ -161,7 +161,7 @@ export function HomePage() {
           subtitle: `${m.tracks.length} tracks`,
           image: m.tracks[0].cover_url,
           isActive: m.tracks.some((mt) => mt.id === currentTrack?.id && mt.source === currentTrack?.source),
-          onClick: () => playTrack(m.tracks[0], m.tracks),
+          onClick: () => playTrack(m.tracks[0], m.tracks, { type: 'mix', title: m.title, id: m.key }),
         });
       }
       for (const pl of data.featured_playlists) {
@@ -188,7 +188,7 @@ export function HomePage() {
           subtitle: t.artist_name || 'Track',
           image: t.cover_url,
           isActive: currentTrack?.id === t.id && currentTrack?.source === t.source,
-          onClick: () => playTrack(t, data.trending_tracks),
+          onClick: () => playTrack(t, data.trending_tracks, { type: 'mix', title: 'Trending Today' }),
         });
       }
     }
@@ -334,7 +334,7 @@ export function HomePage() {
                 key={`cover:${mix.key}`}
                 mix={mix}
                 index={idx}
-                onClick={() => mix.tracks[0] && playTrack(mix.tracks[0], mix.tracks)}
+                onClick={() => mix.tracks[0] && playTrack(mix.tracks[0], mix.tracks, { type: 'mix', title: mix.title, id: mix.key })}
               />
             ))}
           </ShelfRow>
@@ -351,7 +351,7 @@ export function HomePage() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => playTrack(mix.tracks[0], mix.tracks)}
+                    onClick={() => playTrack(mix.tracks[0], mix.tracks, { type: 'mix', title: mix.title, id: mix.key })}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:scale-105 transition-transform cursor-pointer"
                     title={`Play ${mix.title}`}
                   >
@@ -380,7 +380,7 @@ export function HomePage() {
                 title={track.title}
                 subtitle={track.artist_name}
                 image={track.cover_url}
-                onClick={() => playTrack(track, mix.tracks)}
+                onClick={() => playTrack(track, mix.tracks, { type: 'mix', title: mix.title, id: mix.key })}
               />
             ))}
           </ShelfRow>
@@ -432,7 +432,7 @@ export function HomePage() {
                 isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                 isPlaying={isPlaying}
                 isLiked={likedIds.has(`${track.source}:${track.id}`)}
-                onPlay={() => playTrack(track, data.trending_tracks)}
+                onPlay={() => playTrack(track, data.trending_tracks, { type: 'mix', title: 'Trending Today' })}
                 onToggleLike={() => toggleLike(track)}
               />
             ))}
@@ -501,7 +501,7 @@ export function HomePage() {
                 title={track.title}
                 subtitle={track.artist_name}
                 image={track.cover_url}
-                onClick={() => playTrack(track, recentTracks)}
+                onClick={() => playTrack(track, recentTracks, { type: 'recent', title: 'Recently Played' })}
               />
             ))}
           </ShelfRow>
@@ -519,7 +519,7 @@ export function HomePage() {
                 title={track.title}
                 subtitle={track.artist_name}
                 image={track.cover_url}
-                onClick={() => playTrack(track, data!.originals)}
+                onClick={() => playTrack(track, data!.originals, { type: 'mix', title: 'Kepo Originals' })}
               />
             ))}
           </ShelfRow>

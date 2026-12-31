@@ -25,7 +25,7 @@ QUALITY_WEIGHTS = {
     "160kbps": 3,
     "320kbps": 4,
 }
-PREF_WEIGHTS = {"low": 1, "medium": 2, "high": 4, "auto": 4}
+PREF_WEIGHTS = {"low": 2, "medium": 3, "high": 4, "auto": 4}
 
 FALLBACK_COVER = "https://ui-avatars.com/api/?name=Kepo&background=141414&color=ffffff&size=500"
 

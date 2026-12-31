@@ -262,7 +262,7 @@ export function SearchPage() {
                     onClick={() => {
                       if (topResult.kind === 'artist') navigate(`/artist/${topResult.item.id}`);
                       else if (topResult.kind === 'album') navigate(`/album/${topResult.item.id}`);
-                      else playTrack(topResult.item, tracks);
+                      else playTrack(topResult.item, [topResult.item], { type: 'single', title: 'Single Track' });
                     }}
                     className="group relative p-5 rounded-2xl bg-[#18181b]/95 hover:bg-[#242429] border border-white/[0.06] cursor-pointer transition-colors space-y-4"
                   >
@@ -309,7 +309,7 @@ export function SearchPage() {
                         isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                         isPlaying={isPlaying}
                         isLiked={likedIds.has(`${track.source}:${track.id}`)}
-                        onPlay={() => playTrack(track, tracks)}
+                        onPlay={() => playTrack(track, [track], { type: 'single', title: 'Single Track' })}
                         onToggleLike={() => toggleLike(track)}
                       />
                     ))}
@@ -331,7 +331,7 @@ export function SearchPage() {
                   isActive={currentTrack?.id === track.id && currentTrack?.source === track.source}
                   isPlaying={isPlaying}
                   isLiked={likedIds.has(`${track.source}:${track.id}`)}
-                  onPlay={() => playTrack(track, tracks)}
+                  onPlay={() => playTrack(track, [track], { type: 'single', title: 'Single Track' })}
                   onToggleLike={() => toggleLike(track)}
                 />
               ))}
