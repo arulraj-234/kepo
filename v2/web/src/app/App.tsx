@@ -427,7 +427,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
       {/* Main Content Bento Panel (native document scroll on phones, independent scroll on desktop) */}
       <main
         style={{ paddingBottom: 'calc(var(--safe-bottom) + 9.75rem)' }}
-        className={`flex-1 min-w-0 kepo-top-wash md:bg-[#121212] md:rounded-xl md:border md:border-white/[0.04] md:overflow-y-auto sleek-scroll px-4 md:px-7 md:!pt-0 md:!pb-8 ${
+        className={`flex-1 min-w-0 overflow-x-clip kepo-top-wash md:bg-[#121212] md:rounded-xl md:border md:border-white/[0.04] md:overflow-y-auto sleek-scroll px-4 md:px-7 md:!pt-0 md:!pb-8 ${
           currentTrack ? 'md:mb-[84px]' : ''
         }`}
       >
