@@ -426,6 +426,94 @@ class JioSaavnClient:
             print(f"[JioSaavn] GET {path} failed: {exc}")
         return None
 
+    async def _fallback_search_tracks_via_albums(
+        self,
+        query: str,
+        limit: int,
+        quality: str = "high",
+        preferred_langs: list[str] | None = None,
+    ) -> list[Track]:
+        """Fallback when JioSaavn upstream `search.getResults` returns empty:
+        extracts `songIds` from `/search` albums and non-noisy `/search/albums` hits,
+        then hydrates real 320kbps tracks in parallel.
+        """
+        all_data, album_data = await asyncio.gather(
+            self._get_json("/search", {"query": query}, ttl=900),
+            self._get_json("/search/albums", {"query": query, "limit": 10}, ttl=900),
+        )
+        song_ids: list[str] = []
+        seen_ids: set[str] = set()
+        raw_songs: list[dict[str, Any]] = []
+
+        def _add_song_id(raw_id: str) -> None:
+            sid = raw_id.strip()
+            if sid and sid not in seen_ids:
+                seen_ids.add(sid)
+                song_ids.append(sid)
+
+        # 1) Fast path: `/search` album entries already include comma-separated `songIds`
+        search_albums = ((all_data or {}).get("data") or {}).get("albums", {}).get("results", [])
+        if isinstance(search_albums, list):
+            for entry in search_albums:
+                if not isinstance(entry, dict):
+                    continue
+                al = normalize_album(entry)
+                if _is_noisy_album(al, query):
+                    continue
+                raw_ids = entry.get("songIds")
+                if isinstance(raw_ids, str):
+                    for part in raw_ids.split(","):
+                        _add_song_id(part)
+
+        # 2) Broader path: `/search/albums` catches originals ranked below lofi/remix editions
+        album_results = ((album_data or {}).get("data") or {}).get("results", [])
+        clean_albums: list[AlbumSummary] = []
+        if isinstance(album_results, list):
+            for entry in album_results:
+                if not isinstance(entry, dict) or not entry.get("id"):
+                    continue
+                al = normalize_album(entry)
+                if not _is_noisy_album(al, query):
+                    clean_albums.append(al)
+        q_low = query.lower()
+        def _album_rank(a: AlbumSummary) -> float:
+            s = _score_named_item(a.title, query)
+            t_low = a.title.lower()
+            if "teaser" in t_low and "teaser" not in q_low:
+                s -= 40
+            if "remix" in t_low and "remix" not in q_low:
+                s -= 25
+            return s
+
+        clean_albums.sort(key=_album_rank, reverse=True)
+
+        if clean_albums:
+            album_details = await asyncio.gather(
+                *[self._get_json("/albums", {"id": al.id}, ttl=1800) for al in clean_albums[:5]]
+            )
+            for detail in album_details:
+                songs = ((detail or {}).get("data") or {}).get("songs", [])
+                if isinstance(songs, list):
+                    for s in songs:
+                        if isinstance(s, dict) and s.get("id"):
+                            raw_songs.append(s)
+
+        # Hydrate `/search` songIds in a single batched call (cap at 24 IDs)
+        missing_ids = [sid for sid in song_ids if sid not in {str(s.get("id")) for s in raw_songs}][:24]
+        if missing_ids:
+            hydrated = await self._get_json("/songs", {"ids": ",".join(missing_ids)}, ttl=1800)
+            hyd_list = (hydrated or {}).get("data", [])
+            if isinstance(hyd_list, list):
+                raw_songs.extend([s for s in hyd_list if isinstance(s, dict)])
+
+        if not raw_songs:
+            return []
+
+        raw_tracks = _dedup_tracks([normalize_track(r, quality) for r in raw_songs])
+        tracks = [t for t in raw_tracks if t.audio_url and not _is_noisy_track(t, query)]
+        tracks.sort(key=lambda t: _score_track(t, query, preferred_langs), reverse=True)
+        return tracks[:limit]
+
     async def search_tracks(
         self,
         query: str,
@@ -436,8 +524,8 @@ class JioSaavnClient:
         fetch_limit = min(40, max(limit * 2, 20))
         data = await self._get_json("/search/songs", {"query": query, "limit": fetch_limit}, ttl=900)
         raw_list = (data or {}).get("data", {}).get("results", []) if data else []
-        if not isinstance(raw_list, list):
-            return []
+        if not isinstance(raw_list, list) or not raw_list:
+            return await self._fallback_search_tracks_via_albums(query, limit, quality, preferred_langs)
         raw_tracks = _dedup_tracks([normalize_track(r, quality) for r in raw_list if isinstance(r, dict)])
         # Strictly exclude karaoke / instrumental / ambient / nightcore / cover junk unless explicitly queried
         tracks = [t for t in raw_tracks if t.audio_url and not _is_noisy_track(t, query)]
