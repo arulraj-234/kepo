@@ -111,7 +111,7 @@ export function UpNextSections({
                   <button
                     type="button"
                     onClick={() => onMoveItem(bucket, actualIdx, actualIdx - 1)}
-                    className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-white cursor-pointer"
+                    className="p-1 text-brand-muted opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:text-white cursor-pointer"
                     aria-label="Move up"
                   >
                     <ChevronUp className="w-3.5 h-3.5" />
@@ -121,7 +121,7 @@ export function UpNextSections({
                   <button
                     type="button"
                     onClick={() => onMoveItem(bucket, actualIdx, actualIdx + 1)}
-                    className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-white cursor-pointer"
+                    className="p-1 text-brand-muted opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:text-white cursor-pointer"
                     aria-label="Move down"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -130,7 +130,7 @@ export function UpNextSections({
                 <button
                   type="button"
                   onClick={() => onRemoveItem(bucket, item.uid)}
-                  className="p-0.5 text-brand-muted opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-300 cursor-pointer"
+                  className="p-1 text-brand-muted opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:text-red-300 cursor-pointer"
                   aria-label="Remove from queue"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

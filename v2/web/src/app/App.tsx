@@ -254,12 +254,10 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             <BarChart3 className="w-4.5 h-4.5 shrink-0" />
             {!collapsed && <span>Stats</span>}
           </NavLink>
-          {loggedIn && (
-            <NavLink to="/settings" className={navClass} title="Settings">
-              <Settings className="w-4.5 h-4.5 shrink-0" />
-              {!collapsed && <span>Settings</span>}
-            </NavLink>
-          )}
+          <NavLink to="/settings" className={navClass} title="Settings">
+            <Settings className="w-4.5 h-4.5 shrink-0" />
+            {!collapsed && <span>Settings</span>}
+          </NavLink>
           {isAdmin && (
             <NavLink to="/admin" className={navClass} title="Admin">
               <Shield className="w-4.5 h-4.5 shrink-0 text-[#ff3b3f]" />
@@ -496,9 +494,14 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           ) : (
-            <NavLink to="/login" className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/[0.08] text-white">
-              Sign In
-            </NavLink>
+            <div className="flex items-center gap-2">
+              <NavLink to="/settings" className="p-1.5 text-brand-muted hover:text-white" aria-label="Settings">
+                <Settings className="w-4 h-4" />
+              </NavLink>
+              <NavLink to="/login" className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/[0.08] text-white">
+                Sign In
+              </NavLink>
+            </div>
           )}
         </div>
         <div key={location.pathname} className="animate-page-enter">
