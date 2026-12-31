@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Camera,
   LogOut,
   MessageSquareWarning,
   Radio,
@@ -9,11 +10,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, clearAuthSession, getStoredUser, getToken, setAuthSession } from '../../shared/api';
 import { useToast } from '../../shared/ToastContext';
 import type { User } from '../../shared/types';
+import { UserAvatar } from '../../shared/components/UserAvatar';
 import { audioEngine, type EqSettings } from '../player/audioEngine';
 import { EqualizerModal } from '../player/EqualizerModal';
 import { usePlayer } from '../player/PlayerContext';
@@ -36,40 +38,45 @@ const MONOGRAM_COLORS = [
   '#a855f7',
 ] as const;
 
-function AvatarBadge({
-  avatarUrl,
-  label,
-}: {
-  avatarUrl: string;
-  label: string;
-}) {
-  const initial = (label.trim()[0] || 'K').toUpperCase();
-  if (avatarUrl.startsWith('monogram:#')) {
-    const color = avatarUrl.slice('monogram:'.length);
-    const isLight = color.toLowerCase() === '#f4f4f5' || color.toLowerCase() === '#eab308';
-    return (
-      <div
-        className="w-14 h-14 rounded-full flex items-center justify-center text-xl font-black shrink-0 border border-white/15 shadow-lg select-none"
-        style={{ backgroundColor: color, color: isLight ? '#0a0a0a' : '#ffffff' }}
-      >
-        {initial}
-      </div>
-    );
+/** Compress uploaded photo client-side into a crisp 160x160 center-cropped data URI (~5-20 KB).
+ * Survives Render redeploys in Supabase PG with zero extra storage buckets or keys.
+ */
+async function compressAvatarFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a JPEG, PNG, or WebP image.');
   }
-  if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={label}
-        className="w-14 h-14 rounded-full object-cover shrink-0 border border-white/15 shadow-lg bg-white/[0.06]"
-      />
-    );
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Image is too large (max 10 MB before compression).');
   }
-  return (
-    <div className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center text-xl font-black shrink-0 select-none">
-      {initial}
-    </div>
-  );
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not decode image.'));
+    el.src = dataUrl;
+  });
+  const size = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable.');
+  const minSide = Math.min(img.width, img.height);
+  const sx = (img.width - minSide) / 2;
+  const sy = (img.height - minSide) / 2;
+  ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+  const webp = canvas.toDataURL('image/webp', 0.84);
+  if (webp.startsWith('data:image/webp') && webp.length < 190000) return webp;
+  const jpeg = canvas.toDataURL('image/jpeg', 0.82);
+  if (jpeg.length >= 190000) {
+    throw new Error('Compressed image is still too large — try a simpler photo.');
+  }
+  return jpeg;
 }
 
 export function SettingsPage() {
@@ -78,7 +85,17 @@ export function SettingsPage() {
   const { showToast } = useToast();
   const { autoplay, toggleAutoplay, audioQuality, currentTrack, isPlaying } = usePlayer();
   const loggedIn = Boolean(getToken());
-  const user = getStoredUser<User>();
+  const cachedUser = getStoredUser<User>();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const meQuery = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => apiRequest<{ user: User }>('/v2/auth/me'),
+    enabled: loggedIn,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const user = meQuery.data?.user || cachedUser;
 
   const [eqOpen, setEqOpen] = useState(false);
   const [eqState, setEqState] = useState<EqSettings>(() => audioEngine.getSettings());
@@ -91,6 +108,7 @@ export function SettingsPage() {
   const [quality, setQuality] = useState<string>(
     () => user?.streaming_quality || localStorage.getItem('kepo_streaming_quality') || 'high',
   );
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [profileErr, setProfileErr] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -103,6 +121,19 @@ export function SettingsPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteErr, setDeleteErr] = useState('');
 
+  // Keep form synced when fresh `/v2/auth/me` arrives
+  useEffect(() => {
+    const fresh = meQuery.data?.user;
+    if (!fresh) return;
+    const token = getToken();
+    if (token) setAuthSession(token, fresh);
+    setUsername(fresh.username || '');
+    setFirstName(fresh.first_name || '');
+    setLastName(fresh.last_name || '');
+    setAvatarUrl(fresh.avatar_url || 'monogram:#f4f4f5');
+    setQuality(fresh.streaming_quality || 'high');
+  }, [meQuery.data]);
+
   const updateLocalQuality = (next: string) => {
     setQuality(next);
     try {
@@ -110,7 +141,26 @@ export function SettingsPage() {
     } catch {
       // ignore
     }
-    if (!loggedIn) {
+    if (loggedIn) {
+      const token = getToken();
+      if (token && user) {
+        setAuthSession(token, { ...user, streaming_quality: next });
+      }
+      apiRequest<{ user: User }>('/v2/auth/me', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          avatar_url: avatarUrl.trim(),
+          streaming_quality: next,
+        }),
+      })
+        .then((res) => {
+          if (token) setAuthSession(token, res.user);
+          showToast(`Quality saved (${next})`);
+        })
+        .catch(() => showToast('Quality updated on this device'));
+    } else {
       showToast(`Streaming quality set to ${next}`);
     }
   };
@@ -120,6 +170,37 @@ export function SettingsPage() {
     setEqState(next);
     audioEngine.updateSettings(next);
     showToast(next.normalize ? 'Volume normalization enabled' : 'Volume normalization disabled');
+  };
+
+  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingAvatar(true);
+    setProfileErr('');
+    try {
+      const compressed = await compressAvatarFile(file);
+      setAvatarUrl(compressed);
+      if (loggedIn) {
+        const res = await apiRequest<{ user: User }>('/v2/auth/me', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            first_name: firstName.trim(),
+            last_name: lastName.trim(),
+            avatar_url: compressed,
+            streaming_quality: quality,
+          }),
+        });
+        const token = getToken();
+        if (token) setAuthSession(token, res.user);
+        qc.setQueryData(['auth', 'me'], res);
+        showToast('Profile photo updated');
+      }
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : 'Failed to upload photo');
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const profileMutation = useMutation({
@@ -137,6 +218,7 @@ export function SettingsPage() {
     onSuccess: (res) => {
       const token = getToken();
       if (token) setAuthSession(token, res.user);
+      qc.setQueryData(['auth', 'me'], res);
       try {
         localStorage.setItem('kepo_streaming_quality', res.user.streaming_quality);
       } catch {
@@ -144,9 +226,9 @@ export function SettingsPage() {
       }
       qc.invalidateQueries({ queryKey: ['home'] });
       setProfileErr('');
-      showToast('Settings saved');
+      showToast('Profile saved');
     },
-    onError: (err) => setProfileErr(err instanceof Error ? err.message : 'Failed to save settings'),
+    onError: (err) => setProfileErr(err instanceof Error ? err.message : 'Failed to save profile'),
   });
 
   const passwordMutation = useMutation({
@@ -197,8 +279,10 @@ export function SettingsPage() {
     onError: (err) => setDeleteErr(err instanceof Error ? err.message : 'Failed to delete account'),
   });
 
+  const isCustomPhoto = avatarUrl.startsWith('data:image/') || avatarUrl.startsWith('http');
+
   return (
-    <div className="max-w-2xl space-y-6 pb-10 animate-blur-fade">
+    <div className="max-w-2xl space-y-5 pb-10 animate-blur-fade">
       <EqualizerModal
         open={eqOpen}
         isPlaying={isPlaying}
@@ -237,15 +321,15 @@ export function SettingsPage() {
       </div>
 
       {/* Playback Settings — always accessible (logged in or out) */}
-      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-4">
+      <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold">Playback</h2>
           <button
             type="button"
             onClick={() => setEqOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white transition-colors cursor-pointer"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" /> Open Equalizer
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Equalizer
           </button>
         </div>
 
@@ -263,7 +347,7 @@ export function SettingsPage() {
             type="checkbox"
             checked={autoplay}
             onChange={toggleAutoplay}
-            className="accent-white w-4 h-4 rounded cursor-pointer shrink-0"
+            className="accent-white w-5 h-5 rounded cursor-pointer shrink-0"
           />
         </label>
 
@@ -278,7 +362,7 @@ export function SettingsPage() {
             type="checkbox"
             checked={eqState.normalize}
             onChange={toggleNormalize}
-            className="accent-white w-4 h-4 rounded cursor-pointer shrink-0"
+            className="accent-white w-5 h-5 rounded cursor-pointer shrink-0"
           />
         </label>
 
@@ -317,30 +401,68 @@ export function SettingsPage() {
 
       {loggedIn && (
         <>
-          {/* Profile & Tastes */}
+          {/* Profile & Photo Uploader */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               profileMutation.mutate();
             }}
-            className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-4"
+            className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold">Profile</h2>
               <button
                 type="button"
                 onClick={() => navigate('/onboarding')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" /> Edit Music Tastes
               </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              <AvatarBadge avatarUrl={avatarUrl} label={firstName || username || 'K'} />
-              <div className="space-y-2 flex-1 min-w-[200px]">
-                <p className="text-xs text-brand-muted">Avatar badge color</p>
-                <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="group relative rounded-full cursor-pointer focus-visible:ring-2 focus-visible:ring-white/50 outline-none"
+                title="Upload profile photo"
+                aria-label="Upload profile photo"
+              >
+                <UserAvatar avatarUrl={avatarUrl} label={firstName || username || 'K'} />
+                <span className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                  <Camera className="w-5 h-5 text-white" />
+                </span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleAvatarFile}
+                className="hidden"
+              />
+              <div className="space-y-2.5 flex-1 min-w-[200px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    {uploadingAvatar ? 'Uploading...' : 'Upload photo'}
+                  </button>
+                  {isCustomPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl('monogram:#f4f4f5')}
+                      className="px-3 h-8 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-white/80 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-brand-muted mr-1">Or badge:</span>
                   {MONOGRAM_COLORS.map((hex) => {
                     const val = `monogram:${hex}`;
                     const selected = avatarUrl === val;
@@ -410,15 +532,15 @@ export function SettingsPage() {
             <button
               type="submit"
               disabled={profileMutation.isPending}
-              className="px-5 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 disabled:opacity-50 cursor-pointer"
+              className="px-5 h-10 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 disabled:opacity-50 cursor-pointer"
             >
-              {profileMutation.isPending ? 'Saving...' : 'Save Profile & Quality'}
+              {profileMutation.isPending ? 'Saving...' : 'Save Profile'}
             </button>
           </form>
 
           {/* Security: Change Password + Sign out all devices */}
-          <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+          <section className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold inline-flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-brand-muted" /> Security
               </h2>
@@ -426,7 +548,7 @@ export function SettingsPage() {
                 type="button"
                 disabled={logoutAllMutation.isPending}
                 onClick={() => logoutAllMutation.mutate()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 {logoutAllMutation.isPending ? 'Revoking...' : 'Sign out all devices'}
@@ -463,7 +585,7 @@ export function SettingsPage() {
               <button
                 type="submit"
                 disabled={passwordMutation.isPending}
-                className="px-5 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                className="px-5 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
                 {passwordMutation.isPending ? 'Updating...' : 'Update Password'}
               </button>
@@ -477,7 +599,7 @@ export function SettingsPage() {
               if (!issueText.trim()) return;
               issueMutation.mutate();
             }}
-            className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-5 space-y-3"
+            className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4 sm:p-5 space-y-3"
           >
             <h2 className="text-base font-bold inline-flex items-center gap-2">
               <MessageSquareWarning className="w-4 h-4 text-brand-muted" /> Report an Issue
@@ -494,14 +616,14 @@ export function SettingsPage() {
             <button
               type="submit"
               disabled={!issueText.trim() || issueMutation.isPending}
-              className="px-5 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              className="px-5 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
             >
               {issueMutation.isPending ? 'Sending...' : 'Send Report'}
             </button>
           </form>
 
           {/* Danger Zone */}
-          <section className="rounded-2xl bg-red-500/[0.04] border border-red-500/20 p-5 flex items-center justify-between gap-4">
+          <section className="rounded-2xl bg-red-500/[0.04] border border-red-500/20 p-4 sm:p-5 flex items-center justify-between gap-4">
             <div>
               <h2 className="text-sm font-bold text-red-200">Delete Account</h2>
               <p className="text-xs text-brand-muted mt-0.5">
@@ -514,7 +636,7 @@ export function SettingsPage() {
                 setDeleteErr('');
                 setDeleteOpen(true);
               }}
-              className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-red-500/40 text-red-300 hover:bg-red-500/15 text-xs font-bold cursor-pointer"
+              className="shrink-0 inline-flex items-center gap-1.5 px-4 h-10 rounded-full border border-red-500/40 text-red-300 hover:bg-red-500/15 text-xs font-bold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
@@ -525,9 +647,10 @@ export function SettingsPage() {
               onClick={(e) => {
                 if (e.target === e.currentTarget) setDeleteOpen(false);
               }}
-              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
             >
-              <div className="w-full max-w-sm rounded-2xl bg-brand-surface border border-white/[0.1] p-5 space-y-4 shadow-2xl">
+              <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-brand-surface border border-white/[0.1] p-5 pb-8 sm:pb-5 space-y-4 shadow-2xl">
+                <div className="mx-auto w-10 h-1 rounded-full bg-white/20 sm:hidden" />
                 <h2 className="text-base font-bold text-white">Delete your account?</h2>
                 <p className="text-xs text-brand-muted">
                   This cannot be undone. All playlists, likes, and history will be deleted.
@@ -537,7 +660,7 @@ export function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => setDeleteOpen(false)}
-                    className="px-4 py-2 rounded-full text-xs font-semibold text-brand-muted hover:text-white cursor-pointer"
+                    className="px-4 h-10 rounded-full text-xs font-semibold text-brand-muted hover:text-white cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -545,7 +668,7 @@ export function SettingsPage() {
                     type="button"
                     disabled={deleteMutation.isPending}
                     onClick={() => deleteMutation.mutate()}
-                    className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                    className="px-5 h-10 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
                   >
                     {deleteMutation.isPending ? 'Deleting...' : 'Delete permanently'}
                   </button>

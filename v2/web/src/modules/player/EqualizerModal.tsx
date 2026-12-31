@@ -115,9 +115,13 @@ export function EqualizerModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="animate-pop-in w-full max-w-md rounded-3xl bg-[#141418]/98 border border-white/[0.12] p-6 shadow-2xl space-y-5">
+      <div
+        style={{ paddingBottom: 'calc(var(--safe-bottom) + 1.25rem)' }}
+        className="animate-sheet-up sm:animate-pop-in w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#141418]/98 border-t sm:border border-white/[0.12] p-5 sm:p-6 sm:!pb-6 shadow-2xl space-y-5"
+      >
+        <div className="mx-auto w-10 h-1 rounded-full bg-white/25 sm:hidden -mt-1" />
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">

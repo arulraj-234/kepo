@@ -19,6 +19,11 @@ from app.services.jiosaavn import (
     infer_languages,
     saavn_client,
 )
+from app.services.track_filter import (
+    add_flagged_id,
+    has_version_mismatch,
+    is_noisy_metadata,
+)
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
@@ -693,9 +698,9 @@ async def search(
         js_tracks = await saavn_client.search_tracks(q, limit, preferred_langs=preferred_langs)
         return {"tracks": js_tracks[:limit]}
     if type == "artists":
-        js_a, dz_a = await asyncio.gather(saavn_client.search_artists(q, limit), deezer_client.search_artists(q, limit))
-        seen = {a.name.lower() for a in js_a}
-        return {"artists": (js_a + [a for a in dz_a if a.name.lower() not in seen])[:limit]}
+        # Single source of truth = JioSaavn (eliminates dead-end Deezer artist pages forcing fuzzy /resolve)
+        js_a = await saavn_client.search_artists(q, limit)
+        return {"artists": js_a[:limit]}
     if type == "albums":
         js_al = await saavn_client.search_albums(q, limit)
         return {"albums": js_al[:limit]}
@@ -703,19 +708,15 @@ async def search(
         js_pl = await saavn_client.search_playlists(q, limit)
         return {"playlists": js_pl[:limit]}
 
-    tracks, js_artists, dz_artists, js_albums, playlists = await asyncio.gather(
+    tracks, js_artists, js_albums, playlists = await asyncio.gather(
         saavn_client.search_tracks(q, min(limit, 20), preferred_langs=preferred_langs),
-        saavn_client.search_artists(q, 8),
-        deezer_client.search_artists(q, 4),
+        saavn_client.search_artists(q, 10),
         saavn_client.search_albums(q, 8),
         saavn_client.search_playlists(q, 8),
     )
 
     merged_tracks = tracks
-
-    seen_a = {a.name.lower() for a in js_artists}
-    artists_res = (js_artists + [a for a in dz_artists if a.name.lower() not in seen_a])[:10]
-
+    artists_res = js_artists[:10]
     albums = js_albums[:10]
 
     # Pick the best Spotify-style "Top Result" across artists, tracks, and albums
@@ -775,6 +776,16 @@ class ResolveTrackBody(BaseModel):
     title: str
     artist_name: str = ""
     duration_sec: int = 0
+    isrc: str = ""
+
+
+class FlagTrackBody(BaseModel):
+    source: str
+    external_id: str
+    reason: str
+    note: str = ""
+    title: str = ""
+    artist_name: str = ""
 
 
 def _base_clean_title(title: str) -> str:
@@ -801,21 +812,16 @@ def _artist_matches(requested_artist: str, candidate: Track) -> bool:
     return False
 
 
-_REJECT_RESOLVE_TERMS = (
-    "karaoke", "instrumental", "zzang", "tribute", "8-bit", "16-bit",
-    "emulation", "arcade", "nightcore", "slowed", "reverb", "sped up",
-    "ambient version", "piano version", "guitar cover", "cover version",
-    "originally performed", "originally perfomed", "made famous by",
-    "backing track", "sing along", "accompaniment", "minus one",
-    "lullaby", "music box", "techno", "hardstyle", "slap house",
-    "ringtone", "lofi flip", "mashup", "parody", "soundalike", "acoustic cover",
-)
-
-
 @router.post("/resolve")
 async def resolve_playable_audio(body: ResolveTrackBody):
-    """Strictly resolve a Deezer metadata track to an authentic JioSaavn studio track — never karaoke/beats/wrong song."""
-    cache_key = f"resolve_v3:{body.id}"
+    """Strictly resolve a legacy Deezer metadata track to an authentic JioSaavn studio track."""
+    import hashlib
+
+    primary_artist = body.artist_name.split(",")[0].strip()
+    sig = hashlib.sha1(
+        f"{body.title.strip().lower()}|{primary_artist.lower()}|{body.duration_sec}|{body.isrc.strip().upper()}".encode("utf-8")
+    ).hexdigest()[:12]
+    cache_key = f"resolve_v4:{body.id}:{sig}"
     cached = catalog_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -832,31 +838,30 @@ async def resolve_playable_audio(body: ResolveTrackBody):
             catalog_cache.set(cache_key, data, ttl_seconds=86400)
             return data
 
-    primary_artist = body.artist_name.split(",")[0].strip()
     query = f"{body.title} {primary_artist}".strip()
     candidates = await saavn_client.search_tracks(query, limit=12)
 
-    req_title_lower = (body.title or "").lower()
     req_base = _base_clean_title(body.title)
 
     authentic: list[Track] = []
     for c in candidates:
         if not c.audio_url:
             continue
-        blob = f"{c.title} {c.artist_name} {c.album_name}".lower()
-        # Hard-reject karaoke / instrumental / cover / remix spam unless user explicitly asked for it
-        if any(term in blob and term not in req_title_lower for term in _REJECT_RESOLVE_TERMS):
+        # Unified classifier: reject karaoke / instrumental / cover / BGM unless explicitly requested
+        if is_noisy_metadata(c.title, c.artist_name, c.album_name, body.title):
             continue
-        # Hard-require matching base title
+        # Strict version-tag parity (no original -> remix/live/acoustic/slowed/instrumental drift)
+        if has_version_mismatch(body.title, c.title):
+            continue
+        # Strict base title match
         cand_base = _base_clean_title(c.title)
-        if req_base and cand_base:
-            if req_base != cand_base and req_base not in cand_base and cand_base not in req_base:
-                continue
-        # Hard-require real artist credit match (never "By The Weeknd" in title of a karaoke album)
+        if req_base and cand_base and req_base != cand_base:
+            continue
+        # Hard-require real artist credit match
         if primary_artist and not _artist_matches(primary_artist, c):
             continue
-        # Hard-require reasonable duration match when both durations are known
-        if body.duration_sec > 0 and c.duration_sec > 0 and abs(c.duration_sec - body.duration_sec) > 25:
+        # Tight ±8s duration match when both durations are known (prevents wrong edits/versions)
+        if body.duration_sec > 0 and c.duration_sec > 0 and abs(c.duration_sec - body.duration_sec) > 8:
             continue
         authentic.append(c)
 
@@ -870,17 +875,16 @@ async def resolve_playable_audio(body: ResolveTrackBody):
         s = _score_track(c, body.title)
         cand_base = _base_clean_title(c.title)
         if req_base and cand_base == req_base:
-            s += 80
-        # Prefer authentic original albums over "Best Of" / "Greatest Hits" compilation covers
+            s += 100
         alb_l = (c.album_name or "").lower()
         if any(tag in alb_l for tag in ("best of", "greatest hits", "collection", "top hits", "superhits")):
             s -= 35
         if body.duration_sec > 0 and c.duration_sec > 0:
             diff = abs(c.duration_sec - body.duration_sec)
-            if diff <= 3:
-                s += 40
-            elif diff <= 8:
-                s += 20
+            if diff <= 2:
+                s += 60
+            elif diff <= 5:
+                s += 30
         return s
 
     best = max(authentic, key=_match_score)
@@ -909,6 +913,41 @@ async def resolve_playable_audio(body: ResolveTrackBody):
         except Exception:
             pass
     return result
+
+
+@router.post("/tracks/flag")
+async def flag_track(body: FlagTrackBody, current_user: dict | None = Depends(get_optional_user)):
+    """Report a track as instrumental/wrong mapping/low quality. Admins hide globally right away."""
+    allowed_sources = {"jiosaavn", "deezer", "local"}
+    allowed_reasons = {"instrumental", "wrong_song", "low_quality", "other"}
+    if body.source not in allowed_sources:
+        raise HTTPException(status_code=400, detail="Invalid track source")
+    if body.reason not in allowed_reasons:
+        raise HTTPException(status_code=400, detail="Invalid flag reason")
+    pool = get_pool()
+    if not pool:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    is_admin = bool(current_user and current_user.get("role") == "admin")
+    status_val = "hidden" if is_admin else "open"
+    uid = current_user["sub"] if current_user else None
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO track_flags (source, external_id, reason, note, title, artist_name, reported_by, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7::uuid, $8)
+            """,
+            body.source,
+            body.external_id.strip()[:120],
+            body.reason,
+            body.note.strip()[:500],
+            body.title.strip()[:200],
+            body.artist_name.strip()[:200],
+            uid,
+            status_val,
+        )
+    if is_admin:
+        add_flagged_id(body.source, body.external_id.strip())
+    return {"success": True, "status": status_val}
 
 
 @router.get("/tracks/{track_id}")

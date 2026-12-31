@@ -7,6 +7,7 @@ import httpx
 
 from app.core.cache import catalog_cache
 from app.core.config import get_settings
+from app.services.track_filter import allows_music_only, filter_flagged, is_noisy_metadata, refresh_flagged_ids
 from app.schemas.media import (
     AlbumDetail,
     AlbumSummary,
@@ -304,21 +305,11 @@ def _clean_text(s: str) -> str:
 
 
 def _is_noisy_track(track: Track, query: str = "") -> bool:
-    q_lower = (query or "").lower()
-    meta_blob = f"{track.title} {track.artist_name} {track.album_name}".lower()
-    for term in NOISE_TERMS:
-        if term in meta_blob and term not in q_lower:
-            return True
-    return False
+    return is_noisy_metadata(track.title, track.artist_name, track.album_name, query)
 
 
 def _is_noisy_album(album: AlbumSummary, query: str = "") -> bool:
-    q_lower = (query or "").lower()
-    meta_blob = f"{album.title} {album.artist_name}".lower()
-    for term in NOISE_TERMS:
-        if term in meta_blob and term not in q_lower:
-            return True
-    return False
+    return is_noisy_metadata(album.title, album.artist_name, "", query)
 
 
 def _score_track(track: Track, query: str, preferred_langs: list[str] | None = None) -> float:
@@ -489,7 +480,7 @@ class JioSaavnClient:
 
         if clean_albums:
             album_details = await asyncio.gather(
-                *[self._get_json("/albums", {"id": al.id}, ttl=1800) for al in clean_albums[:5]]
+                *[self._get_json("/albums", {"id": al.id}, ttl=1800) for al in clean_albums[:3]]
             )
             for detail in album_details:
                 songs = ((detail or {}).get("data") or {}).get("songs", [])
@@ -509,8 +500,8 @@ class JioSaavnClient:
         if not raw_songs:
             return []
 
-        raw_tracks = _dedup_tracks([normalize_track(r, quality) for r in raw_songs])
-        tracks = [t for t in raw_tracks if t.audio_url and not _is_noisy_track(t, query)]
+        raw_tracks = filter_flagged(_dedup_tracks([normalize_track(r, quality) for r in raw_songs]))
+        tracks = [t for t in raw_tracks if t.audio_url and (allows_music_only(query) or not _is_noisy_track(t, query))]
         tracks.sort(key=lambda t: _score_track(t, query, preferred_langs), reverse=True)
         return tracks[:limit]
 
@@ -521,14 +512,16 @@ class JioSaavnClient:
         quality: str = "high",
         preferred_langs: list[str] | None = None,
     ) -> list[Track]:
+        await refresh_flagged_ids()
         fetch_limit = min(40, max(limit * 2, 20))
         data = await self._get_json("/search/songs", {"query": query, "limit": fetch_limit}, ttl=900)
         raw_list = (data or {}).get("data", {}).get("results", []) if data else []
         if not isinstance(raw_list, list) or not raw_list:
             return await self._fallback_search_tracks_via_albums(query, limit, quality, preferred_langs)
-        raw_tracks = _dedup_tracks([normalize_track(r, quality) for r in raw_list if isinstance(r, dict)])
+        raw_tracks = filter_flagged(_dedup_tracks([normalize_track(r, quality) for r in raw_list if isinstance(r, dict)]))
         # Strictly exclude karaoke / instrumental / ambient / nightcore / cover junk unless explicitly queried
-        tracks = [t for t in raw_tracks if t.audio_url and not _is_noisy_track(t, query)]
+        allow = allows_music_only(query)
+        tracks = [t for t in raw_tracks if t.audio_url and (allow or not _is_noisy_track(t, query))]
         tracks.sort(key=lambda t: _score_track(t, query, preferred_langs), reverse=True)
         return tracks[:limit]
 
@@ -636,12 +629,15 @@ class JioSaavnClient:
         )
 
     async def get_album(self, album_id: str, quality: str = "high") -> AlbumDetail | None:
+        await refresh_flagged_ids()
         data = await self._get_json("/albums", {"id": album_id}, ttl=3600)
         raw = (data or {}).get("data")
         if not isinstance(raw, dict):
             return None
         base = normalize_album(raw)
-        tracks = [normalize_track(s, quality) for s in (raw.get("songs") or []) if isinstance(s, dict)]
+        tracks = filter_flagged([normalize_track(s, quality) for s in (raw.get("songs") or []) if isinstance(s, dict)])
+        if not allows_music_only(base.title):
+            tracks = [t for t in tracks if not _is_noisy_track(t, base.title)]
         return AlbumDetail(
             **base.model_dump(),
             song_count=_safe_int(raw.get("songCount"), len(tracks)),
@@ -649,12 +645,15 @@ class JioSaavnClient:
         )
 
     async def get_playlist(self, playlist_id: str, quality: str = "high") -> PlaylistDetail | None:
+        await refresh_flagged_ids()
         data = await self._get_json("/playlists", {"id": playlist_id, "limit": 50}, ttl=1800)
         raw = (data or {}).get("data")
         if not isinstance(raw, dict):
             return None
         base = normalize_playlist(raw)
-        tracks = [normalize_track(s, quality) for s in (raw.get("songs") or []) if isinstance(s, dict)]
+        tracks = filter_flagged([normalize_track(s, quality) for s in (raw.get("songs") or []) if isinstance(s, dict)])
+        if not allows_music_only(base.title):
+            tracks = [t for t in tracks if not _is_noisy_track(t, base.title)]
         payload = base.model_dump(exclude={"song_count"})
         return PlaylistDetail(
             **payload,

@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 import bcrypt
@@ -9,6 +10,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.config import get_settings
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+# Short TTL cache so authenticated requests don't pay a cross-region Postgres roundtrip on every click.
+# Invalidated immediately on logout-all, password change/reset, and account deletion.
+_TV_CACHE: dict[str, tuple[int, float]] = {}
+_TV_CACHE_TTL_SEC = 30.0
+
+
+def invalidate_token_version(user_id: str) -> None:
+    _TV_CACHE.pop(str(user_id), None)
 
 
 def hash_password(password: str) -> str:
@@ -83,23 +93,35 @@ def decode_token(token: str) -> dict[str, Any]:
 
 
 async def _verify_token_version(payload: dict[str, Any]) -> None:
-    """Reject revoked tokens when `users.token_version` exists (graceful if migration not yet applied)."""
-    from app.core.db import get_pool
-    pool = get_pool()
-    if not pool or not payload.get("sub"):
+    """Reject revoked tokens when `users.token_version` exists (cached 30s for snappy navigation)."""
+    uid = str(payload.get("sub") or "")
+    if not uid:
         return
-    try:
-        async with pool.acquire() as conn:
-            db_tv = await conn.fetchval(
-                "SELECT token_version FROM users WHERE id = $1::uuid",
-                payload["sub"],
-            )
-    except Exception:
-        # Column not migrated yet or transient DB error — do not lock users out
-        return
-    if db_tv is None:
-        return
-    if int(payload.get("tv", 0)) < int(db_tv):
+    now = time.monotonic()
+    cached = _TV_CACHE.get(uid)
+    if cached and (now - cached[1]) < _TV_CACHE_TTL_SEC:
+        db_tv = cached[0]
+    else:
+        from app.core.db import get_pool
+        pool = get_pool()
+        if not pool:
+            return
+        try:
+            async with pool.acquire() as conn:
+                raw_tv = await conn.fetchval(
+                    "SELECT token_version FROM users WHERE id = $1::uuid",
+                    uid,
+                )
+        except Exception:
+            return
+        if raw_tv is None:
+            return
+        db_tv = int(raw_tv)
+        if len(_TV_CACHE) > 2000:
+            _TV_CACHE.clear()
+        _TV_CACHE[uid] = (db_tv, now)
+
+    if int(payload.get("tv", 0)) < db_tv:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session expired — please sign in again",

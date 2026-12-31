@@ -13,7 +13,7 @@ export function ShelfRow({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative group/shelf">
-      <div ref={ref} className="flex gap-3 overflow-x-auto no-scrollbar pb-1 scroll-smooth">
+      <div ref={ref} className="flex gap-3 overflow-x-auto no-scrollbar pb-1 scroll-smooth snap-x snap-mandatory md:snap-none [&>*]:snap-start">
         {children}
       </div>
       <button

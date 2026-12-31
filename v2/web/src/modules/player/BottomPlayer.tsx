@@ -101,8 +101,14 @@ export function BottomPlayer() {
 
       {isQueueOpen && !isNowPlayingOpen && (
         <>
-          <div className="fixed inset-0 z-40" onClick={toggleQueue} aria-hidden="true" />
-          <aside className="animate-pop-in fixed bottom-36 md:bottom-22 left-2 right-2 md:left-auto md:right-4 z-50 md:w-80 max-h-[55vh] flex flex-col rounded-2xl bg-[#18181b]/98 backdrop-blur-xl border border-white/[0.1] shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-[60]" onClick={toggleQueue} aria-hidden="true" />
+          <aside
+            style={{ paddingBottom: 'calc(var(--safe-bottom) + 0.5rem)' }}
+            className="animate-sheet-up md:animate-pop-in fixed bottom-0 left-0 right-0 md:bottom-22 md:left-auto md:right-4 z-[65] md:w-80 max-h-[72vh] md:max-h-[55vh] flex flex-col rounded-t-3xl md:rounded-2xl bg-[#16161a]/98 backdrop-blur-xl border-t md:border border-white/[0.1] shadow-2xl overflow-hidden md:!pb-0"
+          >
+            <div className="pt-2.5 md:hidden flex justify-center shrink-0">
+              <span className="w-10 h-1 rounded-full bg-white/25" />
+            </div>
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
             <div>
               <h3 className="text-sm font-bold text-white">Up Next</h3>
@@ -216,7 +222,7 @@ export function BottomPlayer() {
           <button
             type="button"
             onClick={() => toggleLike(currentTrack)}
-            className={`hidden sm:flex p-1.5 rounded-full transition-colors ${
+            className={`flex p-1.5 rounded-full transition-colors cursor-pointer ${
               isLiked ? 'text-accent-like' : 'text-brand-muted hover:text-white'
             }`}
             aria-label={isLiked ? 'Unlike' : 'Like'}

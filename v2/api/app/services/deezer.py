@@ -35,6 +35,31 @@ def _track_from_dz(raw: dict[str, Any]) -> Track:
     artist_name = str(artist_raw.get("name") or "Unknown Artist")
     artist_img = str(artist_raw.get("picture_big") or artist_raw.get("picture_medium") or artist_raw.get("picture") or "")
 
+    # Preserve all contributors (not just primary artist) for accurate matching and display
+    artists_list: list[ArtistRef] = []
+    contributors = raw.get("contributors")
+    if isinstance(contributors, list) and contributors:
+        for c in contributors:
+            if not isinstance(c, dict) or not c.get("name"):
+                continue
+            artists_list.append(
+                ArtistRef(
+                    id=f"{PREFIX}{c.get('id', '')}" if c.get("id") else "",
+                    name=str(c.get("name")),
+                    image=str(c.get("picture_big") or c.get("picture_medium") or c.get("picture") or ""),
+                    source="deezer",
+                )
+            )
+    if not artists_list and artist_name:
+        artists_list = [ArtistRef(id=artist_id, name=artist_name, image=artist_img, source="deezer")]
+    full_artist_name = ", ".join(a.name for a in artists_list) if artists_list else artist_name
+
+    # Preserve version tags (Remix / Live / Instrumental / Acoustic) — never truncate with title_short
+    full_title = str(raw.get("title") or raw.get("title_short") or "Unknown Title").strip()
+    title_version = str(raw.get("title_version") or "").strip()
+    if title_version and title_version.lower() not in full_title.lower():
+        full_title = f"{full_title} {title_version}".strip()
+
     cover = str(
         album_raw.get("cover_xl")
         or album_raw.get("cover_big")
@@ -46,9 +71,9 @@ def _track_from_dz(raw: dict[str, Any]) -> Track:
     return Track(
         id=tid,
         source="deezer",
-        title=str(raw.get("title_short") or raw.get("title") or "Unknown Title"),
-        artist_name=artist_name,
-        artists=[ArtistRef(id=artist_id, name=artist_name, image=artist_img, source="deezer")] if artist_name else [],
+        title=full_title,
+        artist_name=full_artist_name,
+        artists=artists_list,
         album_id=f"{PREFIX}{album_raw.get('id', '')}" if album_raw.get("id") else "",
         album_name=str(album_raw.get("title") or ""),
         cover_url=cover,
@@ -56,6 +81,7 @@ def _track_from_dz(raw: dict[str, Any]) -> Track:
         duration_sec=int(raw.get("duration") or 0),
         explicit=bool(raw.get("explicit_lyrics", False)),
         play_count=int(raw.get("rank") or 0),
+        isrc=str(raw.get("isrc") or ""),
     )
 
 

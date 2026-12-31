@@ -36,6 +36,7 @@ class Track(BaseModel):
     explicit: bool = False
     has_lyrics: bool = False
     play_count: int = 0
+    isrc: str = ""
 
 
 class AlbumSummary(BaseModel):

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.core.config import get_settings
 from app.core.cache import HOME_CACHE_PREFIX, catalog_cache
 from app.core.db import get_pool
-from app.core.security import create_access_token, get_current_user, hash_password, verify_password
+from app.core.security import create_access_token, get_current_user, hash_password, invalidate_token_version, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _oauth_client: httpx.AsyncClient | None = None
@@ -63,7 +63,7 @@ class UpdateProfileBody(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=30, pattern=r"^[A-Za-z0-9_]+$")
     first_name: str = Field(default="", max_length=60)
     last_name: str = Field(default="", max_length=60)
-    avatar_url: str | None = Field(default=None, max_length=500)
+    avatar_url: str | None = Field(default=None, max_length=210000)
     streaming_quality: str = Field(default="high", pattern=r"^(auto|low|medium|high)$")
 
 
@@ -82,6 +82,7 @@ class ChangePasswordBody(BaseModel):
 
 
 _MONOGRAM_RE = re.compile(r"^monogram:#[0-9a-fA-F]{6}$")
+_DATA_IMAGE_RE = re.compile(r"^data:image/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$")
 
 
 def _validate_avatar_url(val: str) -> str:
@@ -90,9 +91,13 @@ def _validate_avatar_url(val: str) -> str:
         return ""
     if _MONOGRAM_RE.match(cleaned):
         return cleaned
+    if _DATA_IMAGE_RE.match(cleaned):
+        if len(cleaned) > 205000:
+            raise HTTPException(status_code=413, detail="Avatar image is too large (max ~150 KB after compression)")
+        return cleaned
     if cleaned.startswith("https://") or cleaned.startswith("http://"):
         return cleaned
-    raise HTTPException(status_code=400, detail="Avatar must be a valid URL or monogram badge")
+    raise HTTPException(status_code=400, detail="Avatar must be a valid image upload, URL, or monogram badge")
 
 
 def _user_dict(row) -> dict:
@@ -423,6 +428,7 @@ async def logout_all_devices(current_user: dict = Depends(get_current_user)):
         )
     if not row:
         raise HTTPException(status_code=404, detail="User not found")
+    invalidate_token_version(uid)
     fresh = create_access_token(str(row["id"]), row["email"], row["role"], int(row["token_version"]))
     return {"success": True, "token": fresh}
 
@@ -505,6 +511,7 @@ async def reset_password(body: ResetPasswordBody):
                 "UPDATE password_resets SET used_at = now() WHERE id = $1",
                 row["id"],
             )
+    invalidate_token_version(str(row["user_id"]))
     return {"success": True}
 
 
@@ -540,6 +547,7 @@ async def delete_account(current_user: dict = Depends(get_current_user)):
         await conn.execute("DELETE FROM users WHERE id = $1::uuid", uid)
     catalog_cache.delete_prefix(f"{HOME_CACHE_PREFIX}:{uid}:")
     catalog_cache.delete(f"tastes:{uid}")
+    invalidate_token_version(uid)
     return {"deleted": True}
 
 

@@ -24,6 +24,7 @@ import { RightRailPanel } from '../modules/player/RightRailPanel';
 import { ToastProvider } from '../shared/ToastContext';
 import { CommandPalette } from '../shared/components/CommandPalette';
 import { TopSearchBar } from '../shared/components/TopSearchBar';
+import { UserAvatar } from '../shared/components/UserAvatar';
 import { apiRequest, clearAuthSession, getStoredUser, getToken } from '../shared/api';
 import { prefetchArtist, prefetchPlaylist } from '../shared/prefetch';
 import type { ArtistSummary, PlaylistSummary, User } from '../shared/types';
@@ -158,6 +159,17 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const { currentTrack, likedIds } = usePlayer();
   const [railFilter, setRailFilter] = useState<'playlists' | 'artists'>('playlists');
+  const [authTick, setAuthTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setAuthTick((t) => t + 1);
+    window.addEventListener('kepo-auth-change', bump);
+    window.addEventListener('storage', bump);
+    return () => {
+      window.removeEventListener('kepo-auth-change', bump);
+      window.removeEventListener('storage', bump);
+    };
+  }, []);
+  void authTick;
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('kepo_sidebar_collapsed') === '1';
@@ -454,9 +466,11 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
                 className="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.12] transition-colors whitespace-nowrap shrink-0"
                 title="Account & Settings"
               >
-                <span className="w-6 h-6 rounded-full bg-white text-black text-[11px] font-black flex items-center justify-center shrink-0">
-                  {(user?.first_name || user?.username || 'U').slice(0, 1).toUpperCase()}
-                </span>
+                <UserAvatar
+                  avatarUrl={user?.avatar_url}
+                  label={user?.first_name || user?.username || 'U'}
+                  sizeClass="w-6 h-6 text-[11px]"
+                />
                 <span className="text-xs font-semibold text-white max-w-[100px] truncate">
                   {user?.first_name || user?.username || 'Account'}
                 </span>
@@ -471,34 +485,43 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </div>
-        <div className="md:hidden flex items-center justify-between mb-4">
+        <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 py-2.5 mb-3 flex items-center justify-between bg-[#050505]/85 backdrop-blur-xl border-b border-white/[0.05]">
           <NavLink to="/discover" className="inline-flex items-center">
-            <img src="/kepo-logo-light.png" alt="Kepo" className="h-8 w-auto object-contain select-none" />
+            <img src="/kepo-logo-light.png" alt="Kepo" className="h-7 w-auto object-contain select-none" />
           </NavLink>
           {loggedIn ? (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               {isAdmin && (
-                <NavLink to="/admin" className="text-xs font-semibold px-2.5 py-1 border border-[#d92027]/60 text-[#ff3b3f]">
+                <NavLink to="/admin" className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[#d92027]/60 text-[#ff3b3f]">
                   Admin
                 </NavLink>
               )}
-              <NavLink to="/settings" className="p-1.5 text-brand-muted hover:text-white" aria-label="Settings">
-                <Settings className="w-4 h-4" />
+              <NavLink
+                to="/settings"
+                aria-label="Profile & Settings"
+                className="rounded-full p-0.5 hover:bg-white/10 transition-colors"
+              >
+                <UserAvatar
+                  avatarUrl={user?.avatar_url}
+                  label={user?.first_name || user?.username || 'U'}
+                  sizeClass="w-7 h-7 text-xs"
+                />
               </NavLink>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="text-xs font-semibold text-brand-muted hover:text-white"
+                className="p-2 rounded-full text-brand-muted hover:text-white"
+                aria-label="Sign out"
               >
-                Sign Out
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <NavLink to="/settings" className="p-1.5 text-brand-muted hover:text-white" aria-label="Settings">
-                <Settings className="w-4 h-4" />
+              <NavLink to="/settings" className="p-2 rounded-full text-brand-muted hover:text-white" aria-label="Settings">
+                <Settings className="w-4.5 h-4.5" />
               </NavLink>
-              <NavLink to="/login" className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/[0.08] text-white">
+              <NavLink to="/login" className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white text-black">
                 Sign In
               </NavLink>
             </div>
@@ -563,6 +586,21 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             </>
           )}
         </NavLink>
+        <NavLink to="/stats" className={mobileNavClass}>
+          {({ isActive }) => (
+            <>
+              <BarChart3
+                strokeWidth={isActive ? 2.5 : 1.75}
+                className={`w-5 h-5 transition-transform ${isActive ? 'scale-105' : ''}`}
+                style={isActive ? { color: 'rgb(var(--kepo-accent))' } : undefined}
+              />
+              <span className="mt-0.5 leading-none">Stats</span>
+              {isActive && (
+                <span className="absolute bottom-1 w-1 h-1 rounded-full" style={{ backgroundColor: 'rgb(var(--kepo-accent))' }} />
+              )}
+            </>
+          )}
+        </NavLink>
       </nav>
     </div>
   );
@@ -582,6 +620,21 @@ export function App() {
     if (cap?.isNativePlatform?.() && cap?.getPlatform?.() === 'android') {
       document.documentElement.setAttribute('data-native-android', '1');
     }
+    // Prefetch core lazy route chunks during browser idle so clicking Profile/Settings/Library/Stats is instant
+    const warm = () => {
+      void import('../modules/listener/SettingsPage');
+      void import('../modules/listener/LibraryPage');
+      void import('../modules/listener/SearchPage');
+      void import('../modules/listener/StatsPage');
+      void import('../modules/listener/DetailPages');
+    };
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(warm, 900);
+    return () => window.clearTimeout(tid);
   }, []);
 
   return (

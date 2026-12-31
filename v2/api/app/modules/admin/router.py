@@ -598,3 +598,48 @@ async def admin_delete_roadmap(feature_id: int, _admin: dict = Depends(_require_
     return {"message": "Feature deleted successfully"}
 
 
+# ── Track Flags (User-reported wrong mappings / instrumentals) ───────────────
+
+@router.get("/admin/flags")
+async def admin_list_flags(_admin: dict = Depends(_require_admin)):
+    pool = await _require_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT f.id, f.source, f.external_id, f.reason, f.note, f.title, f.artist_name,
+                   f.status, f.created_at, u.username
+            FROM track_flags f
+            LEFT JOIN users u ON u.id = f.reported_by
+            ORDER BY f.created_at DESC
+            LIMIT 100
+            """
+        )
+    return {
+        "flags": [{**dict(r), "created_at": str(r["created_at"] or "")} for r in rows]
+    }
+
+
+@router.put("/admin/flags/{flag_id}")
+async def admin_update_flag(flag_id: int, request: Request, _admin: dict = Depends(_require_admin)):
+    from app.services.track_filter import add_flagged_id, remove_flagged_id
+
+    body = await _parse_json_body(request)
+    new_status = str(body.get("status") or "").strip()
+    if new_status not in ("open", "hidden", "dismissed"):
+        raise HTTPException(status_code=400, detail="Invalid flag status")
+    pool = await _require_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE track_flags SET status = $1 WHERE id = $2 RETURNING source, external_id",
+            new_status,
+            flag_id,
+        )
+    if not row:
+        raise HTTPException(status_code=404, detail="Flag not found")
+    if new_status == "hidden":
+        add_flagged_id(row["source"], row["external_id"])
+    else:
+        remove_flagged_id(row["source"], row["external_id"])
+    return {"success": True, "status": new_status}
+
+
