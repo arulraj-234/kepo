@@ -141,6 +141,7 @@ interface PlayerContextValue {
   shuffle: boolean;
   repeatMode: RepeatMode;
   autoplay: boolean;
+  crossfadeSec: number;
   sleepMinutesLeft: number | null;
   playbackError: string;
   isBuffering: boolean;
@@ -166,6 +167,7 @@ interface PlayerContextValue {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   toggleAutoplay: () => void;
+  setCrossfadeSec: (sec: number) => void;
   setSleepTimer: (minutes: number | null) => void;
   togglePlay: () => void;
   playNext: () => void;
@@ -191,6 +193,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const fadeOutRef = useRef<HTMLAudioElement | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
+  const crossfadeFiredForRef = useRef<string>('');
   const [queueState, setQueueStateRaw] = useState<QueueState>(initialQueueState);
   const queueStateRef = useRef<QueueState>(initialQueueState);
 
@@ -225,12 +230,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return saved === 'all' || saved === 'one' ? saved : 'off';
   });
   const [autoplay, setAutoplay] = useState(() => localStorage.getItem('kepo_autoplay') !== '0');
+  const [crossfadeSec, setCrossfadeSecState] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('kepo_crossfade_sec') || '0');
+      return Number.isFinite(saved) ? Math.min(12, Math.max(0, Math.round(saved))) : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [sleepEndMs, setSleepEndMs] = useState<number | null>(null);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
   const [volume, setVolumeState] = useState(() => {
     const saved = localStorage.getItem('kepo_volume');
     return saved ? Math.min(1, Math.max(0, Number(saved))) : 0.8;
   });
+  const volumeRef = useRef(volume);
   const prevVolumeRef = useRef(0.8);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [playbackError, setPlaybackError] = useState('');
@@ -315,6 +329,31 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', onHide);
     };
   }, [flushListenProgress]);
+
+  const stopCrossfade = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (fadeOutRef.current) {
+      fadeOutRef.current.pause();
+      fadeOutRef.current.removeAttribute('src');
+      fadeOutRef.current.load();
+    }
+    if (audioRef.current) {
+      audioRef.current.volume = volumeRef.current;
+    }
+  }, []);
+
+  const setCrossfadeSec = useCallback((sec: number) => {
+    const clamped = Math.min(12, Math.max(0, Math.round(sec)));
+    setCrossfadeSecState(clamped);
+    try {
+      localStorage.setItem('kepo_crossfade_sec', String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const clearStallTimer = useCallback(() => {
     if (stallTimerRef.current !== null) {
@@ -622,9 +661,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [attachAndResume, resolveAudio]);
 
   const startAudio = useCallback(
-    async (track: Track) => {
+    async (track: Track, opts?: { initialVolume?: number; keepFadeOut?: boolean }) => {
       const audio = audioRef.current;
       if (!audio) return;
+      if (!opts?.keepFadeOut) {
+        stopCrossfade();
+      }
+      crossfadeFiredForRef.current = '';
       flushListenProgress();
       activeStreamIdRef.current = null;
       listenAccumRef.current = 0;
@@ -640,6 +683,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
+      audio.volume = typeof opts?.initialVolume === 'number' ? opts.initialVolume : volumeRef.current;
 
       setCurrentTime(0);
       setDuration(track.duration_sec || 0);
@@ -678,7 +722,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       });
       recordStream({ ...track, audio_url: resolved.url });
     },
-    [clearStallTimer, flushListenProgress, recordStream, resolveAudio],
+    [clearStallTimer, flushListenProgress, recordStream, resolveAudio, stopCrossfade],
   );
 
   // Accurate pre-buffering using 3-layer peek (respects Data Saver / 2G)
@@ -892,10 +936,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       });
     } else {
       shouldPlayRef.current = false;
+      stopCrossfade();
       clearStallTimer();
       audio.pause();
     }
-  }, [clearStallTimer, startAudio]);
+  }, [clearStallTimer, startAudio, stopCrossfade]);
 
   const playNext = useCallback(async (isManualSkip = true) => {
     if (isManualSkip) {
@@ -978,16 +1023,69 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const seek = useCallback((seconds: number) => {
     if (!audioRef.current) return;
+    stopCrossfade();
     audioRef.current.currentTime = seconds;
     setCurrentTime(seconds);
-  }, []);
+  }, [stopCrossfade]);
+
+  // Equal-power dual-deck crossfade when approaching the end of a track
+  useEffect(() => {
+    if (!isPlaying || crossfadeSec < 2 || repeatMode === 'one' || !currentTrack) return;
+    if (duration <= crossfadeSec + 8) return;
+    const remaining = duration - currentTime;
+    if (remaining <= 0 || remaining > crossfadeSec) return;
+    if (crossfadeFiredForRef.current === currentTrack.id) return;
+    const nextPeek = peekNextTrack(queueStateRef.current, repeatMode);
+    if (!nextPeek || !activeUrlRef.current || !audioRef.current) return;
+
+    crossfadeFiredForRef.current = currentTrack.id;
+    const fadeMs = Math.max(1200, Math.min(crossfadeSec, remaining) * 1000);
+    const baseVol = volumeRef.current;
+
+    if (!fadeOutRef.current) {
+      fadeOutRef.current = new Audio();
+      fadeOutRef.current.preload = 'auto';
+    }
+    const outEl = fadeOutRef.current;
+    outEl.src = activeUrlRef.current;
+    try {
+      outEl.currentTime = audioRef.current.currentTime;
+    } catch {
+      // ignore
+    }
+    outEl.volume = baseVol;
+    outEl.play().catch(() => {});
+
+    const res = advanceNext(queueStateRef.current, repeatMode, false);
+    if (res.action !== 'play' || !res.track) {
+      outEl.pause();
+      return;
+    }
+    commitQueueState(res.state);
+    void startAudio(res.track, { initialVolume: 0, keepFadeOut: true });
+
+    const startedAt = Date.now();
+    if (fadeTimerRef.current !== null) window.clearInterval(fadeTimerRef.current);
+    fadeTimerRef.current = window.setInterval(() => {
+      const t = Math.min(1, (Date.now() - startedAt) / fadeMs);
+      const outGain = Math.cos(t * Math.PI * 0.5);
+      const inGain = Math.sin(t * Math.PI * 0.5);
+      const targetVol = volumeRef.current;
+      if (fadeOutRef.current) fadeOutRef.current.volume = Math.max(0, targetVol * outGain);
+      if (audioRef.current) audioRef.current.volume = Math.min(1, targetVol * inGain);
+      if (t >= 1) {
+        stopCrossfade();
+      }
+    }, 50);
+  }, [isPlaying, currentTime, duration, crossfadeSec, repeatMode, currentTrack, commitQueueState, startAudio, stopCrossfade]);
 
   const setVolume = useCallback((v: number) => {
     const clamped = Math.min(1, Math.max(0, v));
+    volumeRef.current = clamped;
     if (clamped > 0) prevVolumeRef.current = clamped;
     setVolumeState(clamped);
     localStorage.setItem('kepo_volume', String(clamped));
-    if (audioRef.current) audioRef.current.volume = clamped;
+    if (audioRef.current && fadeTimerRef.current === null) audioRef.current.volume = clamped;
   }, []);
 
   // Browser Media Session API
@@ -1101,6 +1199,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       shuffle: queueState.shuffle,
       repeatMode,
       autoplay,
+      crossfadeSec,
       sleepMinutesLeft,
       playbackError,
       isBuffering,
@@ -1126,6 +1225,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       toggleShuffle,
       cycleRepeat,
       toggleAutoplay,
+      setCrossfadeSec,
       setSleepTimer,
       togglePlay,
       playNext,
@@ -1149,6 +1249,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       nowPlayingTab,
       repeatMode,
       autoplay,
+      crossfadeSec,
       sleepMinutesLeft,
       playbackError,
       isBuffering,
@@ -1173,6 +1274,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       toggleShuffle,
       cycleRepeat,
       toggleAutoplay,
+      setCrossfadeSec,
       setSleepTimer,
       togglePlay,
       playNext,

@@ -1,0 +1,42 @@
+name: E2E Smoke (Playwright)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "v2/web/**"
+      - ".github/workflows/e2e-smoke.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "v2/web/**"
+  workflow_dispatch:
+
+jobs:
+  e2e-smoke:
+    name: Desktop + Mobile Smoke (Chromium)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Install Playwright (temporary runner copy)
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Run Playwright smoke suite against preview server
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          PREVIEW_PID=$!
+          trap "kill $PREVIEW_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 20); do
+            curl -sf http://127.0.0.1:4173 >/dev/null && break
+            sleep 0.5
+          done
+          node e2e/smoke.mjs

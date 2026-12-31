@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, BarChart2, CheckCircle, Eye, LayoutDashboard,
+  Activity, AlertTriangle, BarChart2, CheckCircle, Eye, Flag, LayoutDashboard,
   LogOut, MessageSquare, Music, RefreshCw, Target, Trash2, TrendingUp,
   Users, X, XCircle,
 } from 'lucide-react';
@@ -40,12 +40,13 @@ const fmtDate = (v?: string, withTime = false) => {
   return withTime ? d.toLocaleString() : d.toLocaleDateString();
 };
 
-type TabId = 'overview' | 'users' | 'songs' | 'issues' | 'roadmap';
+type TabId = 'overview' | 'users' | 'songs' | 'flags' | 'issues' | 'roadmap';
 
 const TABS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'songs', label: 'Songs', icon: Music },
+  { id: 'flags', label: 'Flags', icon: Flag },
   { id: 'issues', label: 'Issues', icon: MessageSquare },
   { id: 'roadmap', label: 'Roadmap', icon: Target },
 ];
@@ -190,6 +191,7 @@ export function AdminPage() {
           {tab === 'overview' && <OverviewSection stats={stats} platform={platform} />}
           {tab === 'users' && <UsersSection refreshTick={refreshTick} />}
           {tab === 'songs' && <SongsSection refreshTick={refreshTick} />}
+          {tab === 'flags' && <FlagsSection refreshTick={refreshTick} />}
           {tab === 'issues' && <IssuesSection refreshTick={refreshTick} />}
           {tab === 'roadmap' && <RoadmapSection refreshTick={refreshTick} />}
         </main>
@@ -585,6 +587,113 @@ function SongsSection({ refreshTick }: { refreshTick: number }) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FlagsSection({ refreshTick }: { refreshTick: number }) {
+  const [flags, setFlags] = useState<any[]>([]);
+  const [err, setErr] = useState('');
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await adminFetch<{ flags: any[] }>('/api/admin/flags');
+      setFlags(res.flags || []);
+      setErr('');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load flagged tracks');
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load, refreshTick]);
+
+  const setStatus = async (id: number, status: 'open' | 'hidden' | 'dismissed') => {
+    setBusyId(id);
+    try {
+      await adminFetch(`/api/admin/flags/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      });
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to update flag');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {err && <p className="font-mono text-xs text-[#ff5c60]">{err}</p>}
+      <p className="font-mono text-[10px] uppercase tracking-wider text-white/45">
+        Hiding a track suppresses it globally across Search, Playlists, Albums, and Home mixes immediately.
+      </p>
+      {flags.map((f) => {
+        const badgeCls =
+          f.status === 'hidden'
+            ? 'border-[#d92027]/60 text-[#ff5c60] bg-[#d92027]/10'
+            : f.status === 'dismissed'
+              ? 'border-white/15 text-white/45'
+              : 'border-amber-500/50 text-amber-300 bg-amber-500/10';
+        return (
+          <div key={f.id} className="bg-[#111113] border border-white/[0.08] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`font-mono text-[9px] uppercase px-2 py-0.5 border ${badgeCls}`}>{f.status}</span>
+                <span className="font-mono text-[9px] uppercase px-2 py-0.5 border border-white/15 text-white/75">
+                  {String(f.reason || '').replace('_', ' ')}
+                </span>
+                <span className="font-mono text-[10px] text-white/40">{f.source}:{f.external_id}</span>
+              </div>
+              <p className="text-sm font-bold mt-2 truncate">{f.title || f.external_id}</p>
+              <p className="text-xs text-white/60 truncate">
+                {f.artist_name || 'Unknown artist'} · reported by @{f.username || 'guest'} · {fmtDate(f.created_at, true)}
+              </p>
+              {f.note && <p className="text-xs text-white/50 mt-1 italic">&ldquo;{f.note}&rdquo;</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {f.status !== 'hidden' && (
+                <button
+                  type="button"
+                  disabled={busyId === f.id}
+                  onClick={() => setStatus(f.id, 'hidden')}
+                  className="px-3 py-1.5 bg-[#d92027] hover:bg-[#b81b21] text-white font-mono text-[10px] uppercase cursor-pointer disabled:opacity-50"
+                >
+                  Hide globally
+                </button>
+              )}
+              {f.status !== 'dismissed' && (
+                <button
+                  type="button"
+                  disabled={busyId === f.id}
+                  onClick={() => setStatus(f.id, 'dismissed')}
+                  className="px-3 py-1.5 border border-white/25 hover:border-white text-white/85 font-mono text-[10px] uppercase cursor-pointer disabled:opacity-50"
+                >
+                  Dismiss
+                </button>
+              )}
+              {f.status !== 'open' && (
+                <button
+                  type="button"
+                  disabled={busyId === f.id}
+                  onClick={() => setStatus(f.id, 'open')}
+                  className="px-3 py-1.5 border border-white/15 text-white/55 hover:text-white font-mono text-[10px] uppercase cursor-pointer disabled:opacity-50"
+                >
+                  Re-open
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {flags.length === 0 && (
+        <div className="p-12 text-center font-mono text-xs text-white/35 bg-[#111113] border border-white/[0.08]">
+          No flagged tracks reported yet.
         </div>
       )}
     </div>

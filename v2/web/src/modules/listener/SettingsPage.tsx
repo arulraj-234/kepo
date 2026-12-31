@@ -84,7 +84,7 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const { autoplay, toggleAutoplay, audioQuality, currentTrack, isPlaying } = usePlayer();
+  const { autoplay, toggleAutoplay, crossfadeSec, setCrossfadeSec, audioQuality, currentTrack, isPlaying } = usePlayer();
   const loggedIn = Boolean(getToken());
   const cachedUser = getStoredUser<User>();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -388,6 +388,34 @@ export function SettingsPage() {
               }`}
             />
           </button>
+        </div>
+
+        <div className="space-y-2 border-t border-white/[0.06] pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-white">Crossfade</p>
+              <p className="text-xs text-brand-muted">
+                Smoothly blend songs together with an equal-power fade.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-white/85 tabular-nums shrink-0">
+              {crossfadeSec === 0 ? 'Off' : `${crossfadeSec}s`}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 pt-1">
+            <span className="font-mono text-[10px] text-brand-muted">Off</span>
+            <input
+              type="range"
+              min={0}
+              max={12}
+              step={2}
+              value={crossfadeSec}
+              onChange={(e) => setCrossfadeSec(Number(e.target.value))}
+              aria-label="Crossfade duration in seconds"
+              className="flex-1 accent-white cursor-pointer"
+            />
+            <span className="font-mono text-[10px] text-brand-muted">12s</span>
+          </div>
         </div>
 
         <div className="space-y-2 border-t border-white/[0.06] pt-3">
