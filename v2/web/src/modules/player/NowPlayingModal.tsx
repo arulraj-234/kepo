@@ -23,6 +23,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
+import { lockBodyScroll } from '../../shared/scrollLock';
 import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
@@ -175,8 +176,7 @@ export function NowPlayingModal({
       setPlaylistMenuOpen(false);
       return;
     }
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (isEqOpen) return;
@@ -187,7 +187,7 @@ export function NowPlayingModal({
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener('keydown', onKey);
     };
   }, [isNowPlayingOpen, isEqOpen, sleepMenuOpen, playlistMenuOpen, setIsNowPlayingOpen]);

@@ -424,9 +424,9 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Content Bento Panel (independent smooth scroll container on desktop!) */}
+      {/* Main Content Bento Panel (native document scroll on phones, independent scroll on desktop) */}
       <main
-        style={{ paddingTop: 'calc(var(--safe-top) + 0.85rem)', paddingBottom: 'calc(var(--safe-bottom) + 9.25rem)' }}
+        style={{ paddingBottom: 'calc(var(--safe-bottom) + 9.75rem)' }}
         className={`flex-1 min-w-0 kepo-top-wash md:bg-[#121212] md:rounded-xl md:border md:border-white/[0.04] md:overflow-y-auto sleek-scroll px-4 md:px-7 md:!pt-0 md:!pb-8 ${
           currentTrack ? 'md:mb-[84px]' : ''
         }`}
@@ -485,7 +485,10 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </div>
-        <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 py-2.5 mb-3 flex items-center justify-between bg-[#050505]/85 backdrop-blur-xl border-b border-white/[0.05]">
+        <div
+          style={{ paddingTop: 'calc(var(--safe-top) + 0.625rem)' }}
+          className="md:hidden sticky top-0 z-20 -mx-4 px-4 pb-2.5 mb-3 flex items-center justify-between bg-[#050505]/90 backdrop-blur-xl border-b border-white/[0.06]"
+        >
           <NavLink to="/discover" className="inline-flex items-center">
             <img src="/kepo-logo-light.png" alt="Kepo" className="h-7 w-auto object-contain select-none" />
           </NavLink>

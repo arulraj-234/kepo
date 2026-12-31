@@ -1,6 +1,7 @@
 import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../../shared/scrollLock';
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -78,14 +79,13 @@ export function EqualizerModal({
   useEffect(() => {
     if (!open) return;
     setEq(audioEngine.getSettings());
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener('keydown', onKey);
     };
   }, [open, onClose]);

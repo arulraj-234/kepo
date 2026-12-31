@@ -21,6 +21,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration } from '../../shared/api';
+import { lockBodyScroll } from '../../shared/scrollLock';
 import { EqualizerModal } from './EqualizerModal';
 import { NowPlayingModal } from './NowPlayingModal';
 import { usePlaybackTime, usePlayer } from './PlayerContext';
@@ -73,14 +74,13 @@ export function BottomPlayer() {
 
   useEffect(() => {
     if (!isQueueOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') toggleQueue();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlock();
       window.removeEventListener('keydown', onKey);
     };
   }, [isQueueOpen, toggleQueue]);
