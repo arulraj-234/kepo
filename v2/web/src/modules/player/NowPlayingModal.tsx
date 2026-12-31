@@ -8,6 +8,7 @@ import {
   Loader2,
   Mic2,
   Moon,
+  MoreHorizontal,
   Pause,
   Play,
   Repeat,
@@ -23,6 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDuration, getToken } from '../../shared/api';
+import { BottomSheet } from '../../shared/components/BottomSheet';
 import { lockBodyScroll } from '../../shared/scrollLock';
 import { useToast } from '../../shared/ToastContext';
 import type { PlaylistSummary } from '../../shared/types';
@@ -117,6 +119,8 @@ export function NowPlayingModal({
   const [userScrolled, setUserScrolled] = useState(false);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [moreView, setMoreView] = useState<'main' | 'timer' | 'playlist'>('main');
   const [addedTo, setAddedTo] = useState<string | null>(null);
   const [sharedOk, setSharedOk] = useState(false);
   const [dragX, setDragX] = useState(0);
@@ -271,7 +275,7 @@ export function NowPlayingModal({
   const playlistsQuery = useQuery({
     queryKey: ['library', 'playlists'],
     queryFn: () => apiRequest<{ owned: PlaylistSummary[]; saved: PlaylistSummary[] }>('/v2/library/playlists'),
-    enabled: loggedIn && playlistMenuOpen,
+    enabled: loggedIn && (playlistMenuOpen || (moreSheetOpen && moreView === 'playlist')),
   });
 
   const addMutation = useMutation({
@@ -373,43 +377,60 @@ export function NowPlayingModal({
           setDragY(0);
           headerTouchYRef.current = null;
         }}
-        className="relative z-20 shrink-0 grid grid-cols-[1fr_auto_1fr] items-center w-full max-w-7xl mx-auto px-5 md:px-10 py-3 gap-2"
+        className="relative z-20 shrink-0 grid grid-cols-[44px_1fr_44px] lg:grid-cols-[1fr_auto_1fr] items-center w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2 lg:py-3 gap-2"
       >
         <div className="flex justify-start">
           <button
             type="button"
             onClick={() => setIsNowPlayingOpen(false)}
-            className="w-10 h-10 rounded-full bg-black/25 hover:bg-white/15 backdrop-blur-md text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-11 h-11 lg:w-10 lg:h-10 rounded-full lg:bg-black/25 hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             aria-label="Minimize player"
           >
-            <ChevronDown className="w-5 h-5" />
+            <ChevronDown className="w-6 h-6 lg:w-5 lg:h-5" />
           </button>
         </div>
 
-        <div className="text-center min-w-0 max-w-[56vw]">
-          <p className="text-[10px] uppercase tracking-[0.22em] font-semibold text-white/60">
-            Playing from {currentTrack.album_name ? 'Album' : 'Queue'}
+        <div className="text-center min-w-0 max-w-[66vw] lg:max-w-[56vw] mx-auto">
+          <p className="text-[10px] uppercase tracking-[0.18em] font-semibold text-white/60">
+            Playing from {currentTrack.album_name ? 'Album' : contextMeta?.title || 'Queue'}
           </p>
           {currentTrack.album_name && (
             currentTrack.album_id ? (
               <Link
                 to={`/album/${currentTrack.album_id}`}
                 onClick={() => setIsNowPlayingOpen(false)}
-                className="block text-xs md:text-sm font-bold text-white/95 truncate hover:underline mt-0.5"
+                className="block text-xs sm:text-sm font-bold text-white/95 truncate hover:underline mt-0.5"
               >
                 {currentTrack.album_name}
               </Link>
             ) : (
-              <p className="text-xs md:text-sm font-bold text-white/95 truncate mt-0.5">{currentTrack.album_name}</p>
+              <p className="text-xs sm:text-sm font-bold text-white/95 truncate mt-0.5">{currentTrack.album_name}</p>
             )
           )}
         </div>
 
         <div className="relative flex items-center justify-end gap-2">
+          {/* Mobile minimal `⋯` button -> BottomSheet with Timer, EQ, Playlist, Share */}
+          <button
+            type="button"
+            onClick={() => {
+              setMoreView('main');
+              setMoreSheetOpen(true);
+            }}
+            className="lg:hidden relative w-11 h-11 rounded-full hover:bg-white/15 text-white/90 flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="More options"
+          >
+            <MoreHorizontal className="w-5 h-5" />
+            {sleepMinutesLeft && (
+              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-white" aria-hidden="true" />
+            )}
+          </button>
+
+          {/* Desktop Sleep Timer pill */}
           <button
             type="button"
             onClick={() => setSleepMenuOpen((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full backdrop-blur-md text-xs font-semibold transition-colors cursor-pointer ${
+            className={`hidden lg:inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full backdrop-blur-md text-xs font-semibold transition-colors cursor-pointer ${
               sleepMinutesLeft
                 ? 'bg-white text-black'
                 : 'bg-black/25 hover:bg-white/15 text-white/90'
@@ -456,14 +477,14 @@ export function NowPlayingModal({
 
       {/* Main Cinema Stage — centered hero art by default; smoothly splits when Lyrics or Up Next is toggled on */}
       <div
-        className={`relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto px-5 md:px-10 flex flex-col items-center justify-center overflow-y-auto lg:overflow-hidden no-scrollbar ${
+        className={`relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto px-6 lg:px-10 flex flex-col items-center justify-center overflow-y-auto lg:overflow-hidden no-scrollbar ${
           tab ? 'lg:grid lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-14 xl:gap-20' : ''
         }`}
       >
-        {/* Left / Center: Crisp Unadorned Artwork + Track Identity */}
+        {/* Left / Center: Crisp Unadorned Artwork (8px radius on large/hero) + Track Identity */}
         <div
-          className={`w-full mx-auto flex flex-col shrink-0 py-2 lg:py-0 transition-all duration-300 ${
-            tab ? 'max-w-[260px] sm:max-w-[320px] lg:max-w-[380px]' : 'max-w-[320px] sm:max-w-[400px] lg:max-w-[min(460px,54vh)]'
+          className={`w-full mx-auto flex flex-col shrink-0 py-1 lg:py-0 transition-all duration-300 ${
+            tab ? 'max-w-[200px] sm:max-w-[240px] lg:max-w-[380px]' : 'max-w-[min(308px,80vw,42vh)] sm:max-w-[360px] lg:max-w-[min(460px,54vh)]'
           }`}
         >
           <div
@@ -474,19 +495,29 @@ export function NowPlayingModal({
               if (!touchStartRef.current) return;
               const dx = e.touches[0].clientX - touchStartRef.current.x;
               const dy = e.touches[0].clientY - touchStartRef.current.y;
-              if (Math.abs(dx) > Math.abs(dy)) setDragX(dx * 0.6);
+              if (Math.abs(dx) > Math.abs(dy)) {
+                setDragX(dx * 0.6);
+              } else if (dy > 0) {
+                setDragY(dy * 0.8);
+              }
             }}
-            onTouchEnd={() => {
+            onTouchEnd={(e) => {
+              const start = touchStartRef.current;
+              const endTouch = e.changedTouches[0];
+              const dyTotal = start && endTouch ? endTouch.clientY - start.y : 0;
               if (dragX < -55) void playNext();
               else if (dragX > 55) playPrev();
+              else if (dragY > 85) setIsNowPlayingOpen(false);
+              else if (dyTotal < -70 && !tab) setTab('lyrics');
               setDragX(0);
+              setDragY(0);
               touchStartRef.current = null;
             }}
             style={{
-              transform: dragX ? `translateX(${dragX}px) rotate(${dragX * 0.02}deg)` : undefined,
-              transition: dragX === 0 ? 'transform 200ms ease-out' : 'none',
+              transform: dragX ? `translateX(${dragX}px) rotate(${dragX * 0.025}deg)` : undefined,
+              transition: dragX === 0 ? 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
             }}
-            className="w-full aspect-square rounded-xl overflow-hidden bg-black/30 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85)] ring-1 ring-white/10 touch-pan-y select-none"
+            className="w-full aspect-square rounded-lg overflow-hidden bg-black/30 shadow-[0_28px_72px_-16px_rgba(0,0,0,0.85)] ring-1 ring-white/10 touch-pan-y select-none"
           >
             <img
               src={currentTrack.cover_url}
@@ -496,12 +527,12 @@ export function NowPlayingModal({
             />
           </div>
 
-          <div className="mt-6 flex items-start justify-between gap-3">
+          <div className="mt-5 lg:mt-6 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white truncate leading-tight">
+              <h2 className="text-[22px] sm:text-2xl lg:text-3xl font-black tracking-tight text-white truncate leading-tight">
                 {currentTrack.title}
               </h2>
-              <div className="text-sm sm:text-base text-white/70 truncate mt-1 font-medium">
+              <div className="text-sm lg:text-base text-white/70 truncate mt-0.5 font-medium">
                 {currentTrack.artists?.length ? (
                   currentTrack.artists.slice(0, 3).map((a, i) => (
                     <span key={`${a.id || a.name}-${i}`}>
@@ -525,9 +556,9 @@ export function NowPlayingModal({
               </div>
             </div>
 
-            <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+            <div className="flex items-center gap-0.5 shrink-0">
               {loggedIn && (
-                <div className="relative">
+                <div className="hidden lg:block relative">
                   <button
                     type="button"
                     onClick={() => setPlaylistMenuOpen((v) => !v)}
@@ -569,7 +600,7 @@ export function NowPlayingModal({
               <button
                 type="button"
                 onClick={handleShare}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="hidden lg:flex w-9 h-9 rounded-full items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 aria-label="Share track"
                 title="Share"
               >
@@ -578,12 +609,12 @@ export function NowPlayingModal({
               <button
                 type="button"
                 onClick={() => toggleLike(currentTrack)}
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors hover:bg-white/10 cursor-pointer ${
-                  isLiked ? 'text-accent-like' : 'text-white/70 hover:text-white'
+                className={`w-11 h-11 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors hover:bg-white/10 cursor-pointer ${
+                  isLiked ? 'text-accent-like' : 'text-white/75 hover:text-white'
                 }`}
                 aria-label={isLiked ? 'Unlike' : 'Like'}
               >
-                <Heart className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+                <Heart className={`w-6 h-6 lg:w-5 lg:h-5 ${isLiked ? 'fill-current' : ''}`} />
               </button>
             </div>
           </div>
@@ -742,10 +773,122 @@ export function NowPlayingModal({
         )}
       </div>
 
-      {/* Anchored Full-Width Bottom Transport Dock (Spotify Fullscreen signature) */}
-      <footer className="relative z-20 shrink-0 w-full max-w-7xl mx-auto px-5 md:px-10 pt-3 pb-2 space-y-2.5 border-t border-white/[0.08] bg-black/25 backdrop-blur-md lg:bg-transparent lg:border-t-0 lg:backdrop-blur-none">
-        {/* Full-width custom scrubber */}
-        <div className="flex items-center gap-3">
+      {/* Anchored Bottom Transport Dock — True Spotify Mobile 3-row hierarchy (< lg) + 3-col Desktop (lg+) */}
+      <footer className="relative z-20 shrink-0 w-full max-w-7xl mx-auto px-6 lg:px-10 pt-3 pb-2 space-y-2 lg:space-y-2.5">
+        {/* Mobile Scrubber (slider above timestamps, full width) */}
+        <div className="lg:hidden space-y-1">
+          <SlimSlider
+            value={currentTime}
+            max={duration || 1}
+            step={0.5}
+            onChange={seek}
+            ariaLabel="Playback progress"
+            className="w-full"
+          />
+          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white/60">
+            <span>{formatDuration(currentTime)}</span>
+            <span>{formatDuration(duration)}</span>
+          </div>
+        </div>
+
+        {/* Mobile Balanced 5-Icon Primary Transport Deck (44–64px touch targets) */}
+        <div className="lg:hidden flex items-center justify-between pt-1">
+          <button
+            type="button"
+            onClick={toggleShuffle}
+            className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              shuffle ? 'text-white' : 'text-white/55 hover:text-white'
+            }`}
+            aria-label="Toggle shuffle"
+          >
+            <Shuffle className="w-5 h-5" />
+            {shuffle && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-white" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={playPrev}
+            className="w-12 h-12 rounded-full flex items-center justify-center text-white active:scale-95 transition-transform cursor-pointer"
+            aria-label="Previous"
+          >
+            <SkipBack className="w-7 h-7 fill-current" />
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center active:scale-95 transition-transform shadow-[0_8px_28px_rgba(0,0,0,0.5)] cursor-pointer shrink-0"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+          >
+            {isBuffering ? (
+              <Loader2 className="w-7 h-7 animate-spin" />
+            ) : isPlaying ? (
+              <Pause className="w-7 h-7 fill-current" />
+            ) : (
+              <Play className="w-7 h-7 fill-current ml-0.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void playNext()}
+            className="w-12 h-12 rounded-full flex items-center justify-center text-white active:scale-95 transition-transform cursor-pointer"
+            aria-label="Next"
+          >
+            <SkipForward className="w-7 h-7 fill-current" />
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleRepeat}
+            className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              repeatMode !== 'off' ? 'text-white' : 'text-white/55 hover:text-white'
+            }`}
+            aria-label={`Repeat: ${repeatMode}`}
+          >
+            {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+            {repeatMode !== 'off' && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-white" />}
+          </button>
+        </div>
+
+        {/* Mobile Minimal Secondary Bottom Row (Lyrics left · Share + Queue right) */}
+        <div className="lg:hidden flex items-center justify-between pt-2">
+          <button
+            type="button"
+            onClick={() => setTab(tab === 'lyrics' ? null : 'lyrics')}
+            className={`inline-flex items-center gap-2 px-3.5 h-10 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              tab === 'lyrics' ? 'bg-white text-black' : 'bg-white/[0.1] text-white/90 hover:bg-white/[0.16]'
+            }`}
+            aria-label="Toggle Lyrics"
+          >
+            <Mic2 className="w-4 h-4" />
+            <span>Lyrics</span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleShare}
+              className="w-11 h-11 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label="Share track"
+            >
+              {sharedOk ? <Check className="w-5 h-5 text-emerald-400" /> : <Share2 className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab(tab === 'queue' ? null : 'queue')}
+              className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                tab === 'queue' ? 'bg-white text-black' : 'text-white/75 hover:text-white hover:bg-white/10'
+              }`}
+              aria-label="Toggle Up Next Queue"
+            >
+              <ListMusic className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Desktop Scrubber + 3-Column Transport Row (unchanged) */}
+        <div className="hidden lg:flex items-center gap-3">
           <span className="w-10 text-right text-[11px] font-mono tabular-nums text-white/65 shrink-0">
             {formatDuration(currentTime)}
           </span>
@@ -762,17 +905,14 @@ export function NowPlayingModal({
           </span>
         </div>
 
-        {/* 3-Column Transport Row */}
-        <div className="grid grid-cols-3 items-center gap-3">
-          {/* Left: Context indicator (Autoplay moved cleanly into Settings → Playback) */}
+        <div className="hidden lg:grid grid-cols-3 items-center gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.14em] text-white/45 truncate">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/45 truncate">
               {contextMeta?.title ? contextMeta.title : 'Now Playing'}
             </span>
           </div>
 
-          {/* Center: Crisp Pure White Play/Pause */}
-          <div className="flex items-center justify-center gap-4 sm:gap-6">
+          <div className="flex items-center justify-center gap-6">
             <button
               type="button"
               onClick={toggleShuffle}
@@ -792,21 +932,21 @@ export function NowPlayingModal({
               className="text-white/85 hover:text-white hover:scale-105 transition-all cursor-pointer"
               aria-label="Previous"
             >
-              <SkipBack className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+              <SkipBack className="w-6 h-6 fill-current" />
             </button>
 
             <button
               type="button"
               onClick={togglePlay}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-[0_8px_28px_rgba(0,0,0,0.45)] cursor-pointer shrink-0"
+              className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-[0_8px_28px_rgba(0,0,0,0.45)] cursor-pointer shrink-0"
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isBuffering ? (
-                <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" />
+                <Loader2 className="w-6 h-6 animate-spin" />
               ) : isPlaying ? (
-                <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+                <Pause className="w-6 h-6 fill-current" />
               ) : (
-                <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5" />
+                <Play className="w-6 h-6 fill-current ml-0.5" />
               )}
             </button>
 
@@ -816,7 +956,7 @@ export function NowPlayingModal({
               className="text-white/85 hover:text-white hover:scale-105 transition-all cursor-pointer"
               aria-label="Next"
             >
-              <SkipForward className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+              <SkipForward className="w-6 h-6 fill-current" />
             </button>
 
             <button
@@ -833,8 +973,7 @@ export function NowPlayingModal({
             </button>
           </div>
 
-          {/* Right: Equalizer, Lyrics toggle, Queue toggle & Custom Volume Slider */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          <div className="flex items-center justify-end gap-2">
             {onOpenEq && (
               <button
                 type="button"
@@ -842,7 +981,7 @@ export function NowPlayingModal({
                   e.stopPropagation();
                   onOpenEq();
                 }}
-                className="hidden sm:inline-flex p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 title="Audio & Equalizer"
                 aria-label="Open Equalizer (Fullscreen)"
               >
@@ -871,7 +1010,7 @@ export function NowPlayingModal({
             >
               <ListMusic className="w-4 h-4" />
             </button>
-            <div className="hidden md:flex items-center gap-2 w-28 ml-1">
+            <div className="flex items-center gap-2 w-28 ml-1">
               <button
                 type="button"
                 onClick={() => setVolume(volume > 0 ? 0 : 0.8)}
@@ -892,6 +1031,130 @@ export function NowPlayingModal({
           </div>
         </div>
       </footer>
+
+      {/* Mobile More Options BottomSheet (Sleep Timer, Equalizer, Add to Playlist, Share) */}
+      <BottomSheet
+        open={moreSheetOpen}
+        onClose={() => {
+          setMoreSheetOpen(false);
+          setMoreView('main');
+        }}
+        title={
+          moreView === 'timer'
+            ? 'Sleep timer'
+            : moreView === 'playlist'
+              ? 'Add to playlist'
+              : currentTrack.title
+        }
+        subtitle={moreView === 'main' ? currentTrack.artist_name : undefined}
+        zClass="z-[80]"
+      >
+        {moreView === 'main' && (
+          <div className="space-y-1 pb-2">
+            <button
+              type="button"
+              onClick={() => setMoreView('timer')}
+              className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-3.5">
+                <Moon className="w-5 h-5 text-brand-muted" />
+                Sleep timer
+              </span>
+              {sleepMinutesLeft && <span className="font-mono text-xs text-white/70">{sleepMinutesLeft}m</span>}
+            </button>
+            {onOpenEq && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  onOpenEq();
+                }}
+                className="w-full flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+              >
+                <SlidersHorizontal className="w-5 h-5 text-brand-muted" />
+                Audio &amp; Equalizer
+              </button>
+            )}
+            {loggedIn && (
+              <button
+                type="button"
+                onClick={() => setMoreView('playlist')}
+                className="w-full flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+              >
+                <ListPlus className="w-5 h-5 text-brand-muted" />
+                Add to playlist
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMoreSheetOpen(false);
+                void handleShare();
+              }}
+              className="w-full flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+            >
+              <Share2 className="w-5 h-5 text-brand-muted" />
+              Share track
+            </button>
+          </div>
+        )}
+
+        {moreView === 'timer' && (
+          <div className="space-y-1 pb-2">
+            {[15, 30, 60].map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setSleepTimer(m);
+                  showToast(`Sleep timer set for ${m}m`);
+                  setMoreSheetOpen(false);
+                  setMoreView('main');
+                }}
+                className="w-full text-left px-3.5 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+              >
+                {m} minutes
+              </button>
+            ))}
+            {sleepMinutesLeft && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSleepTimer(null);
+                  showToast('Sleep timer turned off');
+                  setMoreSheetOpen(false);
+                  setMoreView('main');
+                }}
+                className="w-full text-left px-3.5 py-3 rounded-xl text-sm font-medium text-red-300 hover:bg-red-500/10 cursor-pointer"
+              >
+                Turn off timer
+              </button>
+            )}
+          </div>
+        )}
+
+        {moreView === 'playlist' && (
+          <div className="space-y-1 pb-2">
+            {playlistsQuery.isLoading ? (
+              <p className="py-6 text-center text-xs text-brand-muted">Loading playlists...</p>
+            ) : playlistsQuery.data?.owned.length ? (
+              playlistsQuery.data.owned.map((pl) => (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() => addMutation.mutate(pl.id)}
+                  className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-white hover:bg-white/[0.08] cursor-pointer"
+                >
+                  <span className="truncate">{pl.title}</span>
+                  {addedTo === pl.id && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                </button>
+              ))
+            ) : (
+              <p className="py-6 text-center text-xs text-brand-muted">No playlists yet. Create one in Library.</p>
+            )}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

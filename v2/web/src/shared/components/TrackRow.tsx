@@ -13,7 +13,7 @@ import {
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, formatDuration, getToken } from '../api';
@@ -50,6 +50,8 @@ export function TrackRow({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetView, setSheetView] = useState<'main' | 'playlist' | 'flag'>('main');
   const [addedTo, setAddedTo] = useState<string | null>(null);
+  const [swipeX, setSwipeX] = useState(0);
+  const swipeOriginRef = useRef<{ x: number; y: number } | null>(null);
   const loggedIn = Boolean(getToken());
 
   const playlistsQuery = useQuery({
@@ -128,22 +130,46 @@ export function TrackRow({
       <div
         role="button"
         tabIndex={0}
-        onClick={onPlay}
+        onClick={() => {
+          if (Math.abs(swipeX) > 12) return;
+          onPlay();
+        }}
+        onTouchStart={(e) => {
+          swipeOriginRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchMove={(e) => {
+          const orig = swipeOriginRef.current;
+          if (!orig) return;
+          const dx = e.touches[0].clientX - orig.x;
+          const dy = e.touches[0].clientY - orig.y;
+          if (dx > 8 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            setSwipeX(Math.min(82, dx * 0.72));
+          }
+        }}
+        onTouchEnd={() => {
+          if (swipeX >= 56) {
+            addToQueue(track);
+          }
+          setSwipeX(0);
+          swipeOriginRef.current = null;
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             onPlay();
           }
         }}
-        style={
-          isActive
+        style={{
+          ...(isActive
             ? {
                 backgroundColor: 'rgba(var(--kepo-accent), 0.08)',
                 borderColor: 'rgba(var(--kepo-accent), 0.22)',
               }
-            : undefined
-        }
-        className={`group relative flex items-center gap-3 px-2.5 sm:px-3 py-2 min-h-[58px] rounded-xl border cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+            : undefined),
+          transform: swipeX > 0 ? `translateX(${swipeX}px)` : undefined,
+          transition: swipeX === 0 ? 'transform 180ms ease-out' : 'none',
+        }}
+        className={`group relative flex items-center gap-3 px-2.5 sm:px-3 py-2 min-h-[58px] rounded-xl border cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 touch-pan-y ${
           isActive ? '' : 'border-transparent hover:bg-white/[0.05] active:bg-white/[0.07]'
         }`}
       >
