@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Camera,
+  Gauge,
   LogOut,
   MessageSquareWarning,
   Radio,
@@ -333,8 +334,8 @@ export function SettingsPage() {
           </button>
         </div>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer select-none">
-          <div className="flex items-start gap-2.5">
+        <div className="flex items-center justify-between gap-4 py-1">
+          <div className="flex items-start gap-3">
             <Radio className="w-4 h-4 text-brand-muted mt-0.5 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-white">Autoplay</p>
@@ -343,28 +344,51 @@ export function SettingsPage() {
               </p>
             </div>
           </div>
-          <input
-            type="checkbox"
-            checked={autoplay}
-            onChange={toggleAutoplay}
-            className="accent-white w-5 h-5 rounded cursor-pointer shrink-0"
-          />
-        </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoplay}
+            aria-label="Toggle Autoplay"
+            onClick={toggleAutoplay}
+            className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+              autoplay ? 'bg-white' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block w-4.5 h-4.5 rounded-full transition-transform absolute top-[3px] left-[3px] ${
+                autoplay ? 'translate-x-5 bg-black' : 'translate-x-0 bg-white/75'
+              }`}
+            />
+          </button>
+        </div>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer select-none border-t border-white/[0.06] pt-3">
-          <div>
-            <p className="text-sm font-semibold text-white">Normalize volume</p>
-            <p className="text-xs text-brand-muted">
-              Gentle peak leveling (-12 dB threshold, 2:1) that preserves acoustic dynamics.
-            </p>
+        <div className="flex items-center justify-between gap-4 py-1 border-t border-white/[0.06] pt-3">
+          <div className="flex items-start gap-3">
+            <Gauge className="w-4 h-4 text-brand-muted mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-white">Normalize volume</p>
+              <p className="text-xs text-brand-muted">
+                Gentle peak leveling (-12 dB threshold, 2:1) that preserves acoustic dynamics.
+              </p>
+            </div>
           </div>
-          <input
-            type="checkbox"
-            checked={eqState.normalize}
-            onChange={toggleNormalize}
-            className="accent-white w-5 h-5 rounded cursor-pointer shrink-0"
-          />
-        </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={eqState.normalize}
+            aria-label="Toggle Normalize volume"
+            onClick={toggleNormalize}
+            className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+              eqState.normalize ? 'bg-white' : 'bg-white/15'
+            }`}
+          >
+            <span
+              className={`block w-4.5 h-4.5 rounded-full transition-transform absolute top-[3px] left-[3px] ${
+                eqState.normalize ? 'translate-x-5 bg-black' : 'translate-x-0 bg-white/75'
+              }`}
+            />
+          </button>
+        </div>
 
         <div className="space-y-2 border-t border-white/[0.06] pt-3">
           <p className="text-xs text-brand-muted">Streaming quality</p>
@@ -392,7 +416,10 @@ export function SettingsPage() {
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-brand-muted pt-1">
           <span>
-            Active stream: <strong className="text-white/85">{currentTrack ? audioQuality || 'Resolving…' : 'Idle'}</strong>
+            Active stream:{' '}
+            <strong className="text-white/85">
+              {currentTrack ? audioQuality || (isPlaying ? 'Resolving…' : 'Ready') : 'Idle'}
+            </strong>
           </span>
           <span>{diagnostics.bypassed ? 'DSP: Bypassed' : `Preamp: ${diagnostics.preampDb} dB`}</span>
           {diagnostics.sampleRate && <span>{(diagnostics.sampleRate / 1000).toFixed(1)} kHz</span>}

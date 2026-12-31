@@ -534,6 +534,12 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
 
       <RightRailPanel />
 
+      {/* Soft bottom scrim on phones so scrolling content never peeks starkly behind floating mini-player & dock */}
+      <div
+        aria-hidden="true"
+        className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 z-20 h-40 bg-gradient-to-t from-[#050505] via-[#050505]/92 to-transparent"
+      />
+
       <BottomPlayer />
 
       {/* Mobile Floating Dock Nav */}

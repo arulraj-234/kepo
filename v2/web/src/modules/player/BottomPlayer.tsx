@@ -73,11 +73,16 @@ export function BottomPlayer() {
 
   useEffect(() => {
     if (!isQueueOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') toggleQueue();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [isQueueOpen, toggleQueue]);
 
   if (!currentTrack) return null;
@@ -103,6 +108,9 @@ export function BottomPlayer() {
         <>
           <div className="fixed inset-0 z-[60]" onClick={toggleQueue} aria-hidden="true" />
           <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Up Next queue"
             style={{ paddingBottom: 'calc(var(--safe-bottom) + 0.5rem)' }}
             className="animate-sheet-up md:animate-pop-in fixed bottom-0 left-0 right-0 md:bottom-22 md:left-auto md:right-4 z-[65] md:w-80 max-h-[72vh] md:max-h-[55vh] flex flex-col rounded-t-3xl md:rounded-2xl bg-[#16161a]/98 backdrop-blur-xl border-t md:border border-white/[0.1] shadow-2xl overflow-hidden md:!pb-0"
           >
@@ -112,7 +120,9 @@ export function BottomPlayer() {
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
             <div>
               <h3 className="text-sm font-bold text-white">Up Next</h3>
-              <p className="text-[11px] text-brand-muted font-mono">{queue.length} tracks</p>
+              <p className="text-[11px] text-brand-muted font-mono">
+                {queue.length} {queue.length === 1 ? 'track' : 'tracks'}
+              </p>
             </div>
             <div className="flex items-center gap-1">
               {queue.length > 1 && (

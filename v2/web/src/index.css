@@ -28,6 +28,7 @@
   html {
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.16) #050505;
+    overflow-x: hidden;
   }
 
   html::-webkit-scrollbar,
